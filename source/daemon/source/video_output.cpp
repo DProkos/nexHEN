@@ -32,7 +32,8 @@ extern "C" const uint32_t hfr_stub_refs[], hfr_stub_refs_end[];
 extern "C" const uint8_t hfr_flag_stub[], hfr_flag_info[], hfr_flag_call[],
     hfr_flag_next[], hfr_flag_field[], hfr_flag_bits[], pro_flag_titles[],
     pro_flag_next[], pro_flag_field[], hfr_flag_stub_end[];
-extern "C" const uint8_t uhd_stub[], uhd_open[], uhd_allow[], uhd_stub_end[];
+extern "C" const uint8_t uhd_stub[], uhd_open[], uhd_allow[], qhd_stub[],
+    qhd_allow[], qhd_update[], qhd_register[], uhd_stub_end[];
 
 asm(R"(
   .pushsection .rodata
@@ -237,6 +238,14 @@ asm(R"(
   .hidden uhd_open
   .globl uhd_allow
   .hidden uhd_allow
+  .globl qhd_stub
+  .hidden qhd_stub
+  .globl qhd_allow
+  .hidden qhd_allow
+  .globl qhd_update
+  .hidden qhd_update
+  .globl qhd_register
+  .hidden qhd_register
   .globl uhd_stub_end
   .hidden uhd_stub_end
 uhd_stub:
@@ -257,6 +266,43 @@ uhd_allow:
   mov eax, ebx
   pop rbx
   ret
+  .p2align 4
+qhd_stub:
+  test r8, r8
+  je 2f
+  cmp dword ptr [r8 + 12], 2560
+  jne 2f
+  cmp dword ptr [r8 + 16], 1440
+  jne 2f
+  push rdi
+  push rsi
+  push rdx
+  push rcx
+  push r8
+  .byte 0x48, 0xb8
+qhd_allow:
+  .quad 0
+  call rax
+  test eax, eax
+  jne 1f
+  mov edi, dword ptr [rsp + 32]
+  xor esi, esi
+  mov edx, 0x800
+  .byte 0x48, 0xb8
+qhd_update:
+  .quad 0
+  call rax
+1:
+  pop r8
+  pop rcx
+  pop rdx
+  pop rsi
+  pop rdi
+2:
+  .byte 0x48, 0xb8
+qhd_register:
+  .quad 0
+  jmp rax
 uhd_stub_end:
   .att_syntax prefix
   .popsection
@@ -1024,8 +1070,9 @@ void update_launch_flags() {
 void allow_4k_output(const process_info &game) {
   const pid_t pid = game.process_id;
   const char *tid = game.tid.c_str();
-  const char *const names[2] = {"sceVideoOutOpen",
-                                "sceVideoOutAddBuffer4k2kPrivilege"};
+  const char *const names[4] = {
+      "sceVideoOutOpen", "sceVideoOutRegisterBuffers",
+      "sceVideoOutAddBuffer4k2kPrivilege", "sceVideoOutSysUpdatePrivilege"};
   uint32_t videoout = 0;
 
   if (!game.tid.starts_with("CUSA") || !patches_wanted(game.tid))
@@ -1037,44 +1084,69 @@ void allow_4k_output(const process_info &game) {
     return;
   }
 
-  uint64_t open = kernel_dynlib_dlsym(pid, videoout, names[0]), current = 0;
-  const uint64_t allow = kernel_dynlib_dlsym(pid, videoout, names[1]);
+  uint64_t calls[4] = {};
   std::vector<uintptr_t> slots[2];
 
-  import_slots(pid, videoout, names, slots);
+  for (int i = 0; i < 4; ++i)
+    calls[i] = kernel_dynlib_dlsym(pid, videoout, names[i]);
 
-  if (!open || !allow || slots[0].empty()) {
-    hen_log(WARN, "[4K] %s: %s was not found", tid,
-            open && allow ? "its import of sceVideoOutOpen"
-                          : names[open ? 1 : 0]);
+  import_slots(pid, videoout, {names[0], names[1]}, slots);
+
+  const bool ready[2] = {calls[0] && calls[2] && !slots[0].empty(),
+                         calls[1] && calls[2] && calls[3] && !slots[1].empty()};
+
+  if (!ready[0] && !ready[1]) {
+    hen_log(WARN, "[4K] %s: not every sceVideoOut call was found", tid);
     return;
   }
 
-  if (!kernel_proc_copyout(pid, slots[0][0], &current, sizeof(current)) &&
-      current)
-    open = current;
+  for (int i = 0; i < 2; ++i) {
+    uint64_t current = 0;
+
+    if (ready[i] &&
+        !kernel_proc_copyout(pid, slots[i][0], &current, sizeof(current)) &&
+        current)
+      calls[i] = current;
+  }
 
   std::vector<uint8_t> page(kHfrPage, 0);
+  const struct {
+    const uint8_t *at;
+    uint64_t call;
+  } fields[] = {{uhd_open, calls[0]},
+                {uhd_allow, calls[2]},
+                {qhd_register, calls[1]},
+                {qhd_allow, calls[2]},
+                {qhd_update, calls[3]}};
 
   memcpy(page.data(), uhd_stub, (size_t)(uhd_stub_end - uhd_stub));
-  memcpy(page.data() + (uhd_open - uhd_stub), &open, sizeof(open));
-  memcpy(page.data() + (uhd_allow - uhd_stub), &allow, sizeof(allow));
+
+  for (const auto &field : fields)
+    memcpy(page.data() + (field.at - uhd_stub), &field.call,
+           sizeof(field.call));
 
   const uintptr_t hook = map_pages(pid, page);
-  size_t moved = 0;
 
   if (!hook) {
     hen_log(ERROR, "[4K] %s: could not write the hook", tid);
     return;
   }
 
-  for (uintptr_t slot : slots[0])
-    moved += write_slot(pid, slot, hook, true);
+  const uintptr_t hooks[2] = {hook, hook + (uintptr_t)(qhd_stub - uhd_stub)};
+  size_t moved[2] = {};
 
-  hen_log(moved == slots[0].size() ? INFO : WARN,
-          "[4K] %s: 4K output is allowed, hooked %zu of %zu import(s) of "
-          "sceVideoOutOpen",
-          tid, moved, slots[0].size());
+  for (int i = 0; i < 2; ++i)
+    if (ready[i])
+      for (uintptr_t slot : slots[i])
+        moved[i] += write_slot(pid, slot, hooks[i], true);
+
+  const bool all = moved[0] && moved[0] == slots[0].size() && moved[1] &&
+                   moved[1] == slots[1].size();
+
+  hen_log(all ? INFO : WARN,
+          "[4K] %s: 4K output hooked %zu of %zu import(s), 1440p output "
+          "hooked %zu of %zu",
+          tid, moved[0], slots[0].size(), moved[1], slots[1].size());
 }
 
 void enable_120hz(const process_info &game, uintptr_t code, uintptr_t address) {
