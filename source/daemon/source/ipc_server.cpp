@@ -132,7 +132,7 @@ struct Request {
   bool flag(size_t index) const { return args[index].number != 0; }
 };
 
-enum After { AFTER_NOTHING, AFTER_RESTART_SHELLUI, AFTER_RESTART_DAEMON };
+enum After { AFTER_NOTHING, AFTER_RESTART_SHELLUI, AFTER_RESTART_DAEMON, AFTER_UNLOAD_HEN };
 
 struct Reply {
   uint32_t status = IPC_OK;
@@ -568,6 +568,11 @@ Reply action(Request &request) {
   case ACTION_RESTART_DAEMON:
     return restart(true);
 
+  case ACTION_UNLOAD_HEN:
+    if (!unload_allowed(message))
+      return fail(message);
+    return {IPC_OK, message, AFTER_UNLOAD_HEN};
+
   case ACTION_UPDATE:
     if (number_arg(request, 1, value))
       toggle_config("debug.nightly", value == UPDATE_NIGHTLY);
@@ -873,6 +878,8 @@ void serve_client(int client, bool network) {
     restart_now(false);
   else if (reply.after == AFTER_RESTART_DAEMON)
     restart_now(true);
+  else if (reply.after == AFTER_UNLOAD_HEN)
+    unload_now();
 }
 
 }
