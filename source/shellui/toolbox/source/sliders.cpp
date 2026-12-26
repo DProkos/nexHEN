@@ -401,7 +401,11 @@ static void save_slider(size_t index) {
   if (slider_written[index] == value)
     return;
 
-  ipc_send(SET_SETTING, {slider_items()[index].config, (int32_t)value});
+  if (!ipc_send(SET_SETTING, {slider_items()[index].config, (int32_t)value})) {
+    hen_log(WARN, "[Slider] %s: failed to save %s=%d",
+            slider_items()[index].id, slider_items()[index].config, value);
+    return;
+  }
 
   slider_written[index] = value;
 }
