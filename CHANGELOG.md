@@ -56,6 +56,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Home screen fixes
 
 - On newer firmware, such as 14.23, the home screen could restart a few seconds after nexHEN loaded and come back without the nexHEN button or toolbox. One of nexHEN's hooks overwrote code that other threads were still using, which it no longer does. nexHEN also wrote its hooks when the console had not unlocked that memory for it, which is most likely while the home screen is still starting. It now tries again until the memory is unlocked, and leaves the hook out if it never is. ([#141](https://github.com/ItsJokerZz/nexHEN/issues/141), [#160](https://github.com/ItsJokerZz/nexHEN/issues/160))
+- When a renamed game crashes, the error screen shows its new name instead of the original one.
 
 #### Folder fixes
 
