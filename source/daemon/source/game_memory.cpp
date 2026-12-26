@@ -162,7 +162,7 @@ void save_extended_block(const extended_block &block) {
                (unsigned)kernel_get_fw_version(),
                (unsigned long)(block.size - KERNEL_ADDRESS_DATA_BASE));
 
-  write_asset(MEMORY_OFFSET_FILE, reinterpret_cast<uint8_t *>(text), length);
+  write_asset(EXTENDED_MEMORY_FILE, reinterpret_cast<uint8_t *>(text), length);
 }
 
 bool saved_extended_block(extended_block &found) {
@@ -173,7 +173,7 @@ bool saved_extended_block(extended_block &found) {
   uint64_t q[kBlockWords];
   bool anchored = false;
 
-  if (sscanf(read_text_file(MEMORY_OFFSET_FILE).c_str(), "%x %lx", &firmware,
+  if (sscanf(read_text_file(EXTENDED_MEMORY_FILE).c_str(), "%x %lx", &firmware,
              &offset) != 2 ||
       firmware != (unsigned)kernel_get_fw_version() || (offset & 7) ||
       offset >= kDataSpanMax)
@@ -889,7 +889,7 @@ void *game_memory_thread(void *) {
                   "closed, so it is not the extended memory size; extra "
                   "memory is off until reboot",
                   block.size - KERNEL_ADDRESS_DATA_BASE, size);
-          remove(MEMORY_OFFSET_FILE);
+          remove(EXTENDED_MEMORY_FILE);
           return nullptr;
         }
       }

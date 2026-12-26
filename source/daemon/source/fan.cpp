@@ -54,19 +54,6 @@ static bool valid_target(unsigned value) {
   return value >= FAN_TARGET_MIN && value <= FAN_TARGET_MAX;
 }
 
-static bool is_stock_target(unsigned value, unsigned stock) {
-  if (value == stock || value == FAN_TARGET_STOCK)
-    return true;
-
-#ifdef __PROSPERO__
-  // Some PS5 models reset /dev/icc_fan to 91 C on app launch/switch.
-  if (value == 91u)
-    return true;
-#endif
-
-  return false;
-}
-
 static bool write_target(int fd, const uint8_t *current, unsigned target,
                          std::string &error) {
   uint8_t request[FAN_CONFIG_SIZE], verified[FAN_CONFIG_SIZE]{};
@@ -130,7 +117,7 @@ static bool control(int requested, unsigned &target, unsigned &stock,
   unsigned saved = (unsigned)config_number(settings, "fan.target", 0);
   unsigned live = current[FAN_TARGET_BYTE];
   bool outside =
-      requested < 0 && applied && live != applied && !is_stock_target(live, stock);
+      requested < 0 && applied && live != applied && live != FAN_TARGET_STOCK;
 
   target = requested >= 0        ? (unsigned)requested
            : outside             ? live

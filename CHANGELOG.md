@@ -33,6 +33,11 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - Cheats that use spare memory for their own code or values, such as many master codes, are no longer refused because that memory doesn't match the cheat file. The game's own code is still checked. ([#146](https://github.com/ItsJokerZz/nexHEN/issues/146))
 
+#### Payload fixes
+
+- Payloads such as BetterLAN are no longer closed right after starting when the console's temporary folder is full.
+- nexHEN makes that folder bigger on every start. On some boots it couldn't find the folder's size limit, so the folder stayed at 256 KB and filled up.
+
 #### Toolbox fixes
 
 - **Fan Target** now says why when the console doesn't take the new target, instead of quietly going back to the old one. ([#150](https://github.com/ItsJokerZz/nexHEN/issues/150))
@@ -41,6 +46,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 <br>
 
 ### PS5
+
+#### Firmware support
+
+- Updated the bundled [kstuff-ng](https://github.com/EchoStretch/kstuff-ng) to v1.06. It now comes as two files, one for 13.60 and below and one for 14.00 to 14.42. nexHEN has both and starts the right one for your firmware, so 14.xx no longer needs its own kstuff loaded first. A `kstuff.elf` in `/data/nexHEN/assets/services` is still used instead when there is one.
 
 #### Cheats & Patches fixes
 
@@ -74,10 +83,11 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Toolbox fixes
 
 - **Fan Target** and the **Game Overlay** colors save the value you pick. Before, the slider moved but went back to the old value when you left the page. ([#150](https://github.com/ItsJokerZz/nexHEN/issues/150), [#149](https://github.com/ItsJokerZz/nexHEN/issues/149))
+- A slider value that couldn't be saved is no longer treated as saved, so the next save tries it again. ([#172](https://github.com/ItsJokerZz/nexHEN/pull/172))
 - **Fan Target** is put back when the console goes back to its own 91 °C. Before, nexHEN took that for another app's choice and saved it over yours. **Reset Fan Target** now goes to 91 °C too, instead of 95 °C. ([#150](https://github.com/ItsJokerZz/nexHEN/issues/150))
 - The button prompts at the bottom of toolbox pages have the same dark background as the console's own.
 - Extra Memory for PS4 Games now reaches games that start quickly, such as Driveclub and Minecraft. It was added after the console had already set the game's memory, so patches that need it could crash the game. On 7.00 and up, the part that goes to flexible memory was also written to the wrong place. It also no longer asks for more memory than the console has left, which stopped games such as BO3 from starting.
-- Extra Memory for PS4 Games no longer misses a game opened just after nexHEN loads or updates itself. nexHEN spent 4 to 6 seconds on every load finding where the console keeps that setting, and a game opened in that time got nothing. It now remembers the place for your firmware, so only the first load has to search. If a game is still opened too early, the log says so.
+- Extra Memory for PS4 Games no longer misses a game opened just after nexHEN is loaded again or updates itself. nexHEN spent 4 to 6 seconds on every load finding where the console keeps that setting, and a game opened in that time got nothing. It now remembers the place until the console restarts, so only the first load after a restart has to search. If a game is still opened too early, the log says so.
 - Games are now marked as able to run at 120Hz in the system itself. Without that, the console could refuse 120Hz and nexHEN said the display does not support it, and plugins that ask for 120Hz themselves were refused too. ([#149](https://github.com/ItsJokerZz/nexHEN/issues/149))
 
 #### Plugins
