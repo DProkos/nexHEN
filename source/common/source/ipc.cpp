@@ -125,3 +125,8 @@ bool ipc_send(uint32_t command, const std::vector<ArgValue> &args,
 
   return try_ipc_command(command, args, response);
 }
+
+bool ipc_send_once(uint32_t command, const std::vector<ArgValue> &args,
+                   std::string *response) {
+  return try_ipc_command(command, args, response);
+}

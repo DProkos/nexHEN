@@ -72,7 +72,8 @@ enum action_kind : int32_t {
   ACTION_PKG_QUEUE_REMOVE,
   ACTION_PATCH_ENABLE,
   ACTION_PATCH_DISABLE,
-  ACTION_PATCH_DOWNLOAD
+  ACTION_PATCH_DOWNLOAD,
+  ACTION_UNLOAD_HEN
 };
 
 enum update_channel : int32_t { UPDATE_RELEASE, UPDATE_NIGHTLY };
@@ -173,3 +174,7 @@ extern bool ipc_auto_revive;
 
 bool ipc_send(uint32_t cmd, const std::vector<ArgValue> &args,
               std::string *response = nullptr);
+
+// Destructive actions must not revive a daemon or repeat an uncertain request.
+bool ipc_send_once(uint32_t cmd, const std::vector<ArgValue> &args,
+                   std::string *response = nullptr);

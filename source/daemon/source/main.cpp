@@ -706,7 +706,7 @@ static void *shellui_thread(void *) {
   bool rested = false;
   int failures = 0;
 
-  while (true) {
+  while (!daemon_should_stop()) {
     const process_info shell = shell_process();
 
     if (rest_active())
@@ -745,6 +745,10 @@ static void *shellui_thread(void *) {
       sleep(1);
       continue;
     }
+
+    std::unique_lock<std::mutex> lifecycle(shellui_lifecycle_mutex());
+    if (daemon_should_stop())
+      break;
 
     if (first)
       arm_disc_pass();
@@ -803,6 +807,7 @@ static void *shellui_thread(void *) {
     injected = shell;
     injected_at = uptime_ms() / 1000;
     rested = false;
+    lifecycle.unlock();
     sleep(1);
   }
 
@@ -810,7 +815,7 @@ static void *shellui_thread(void *) {
 }
 
 static void *server_thread(void *) {
-  while (true) {
+  while (!daemon_should_stop()) {
     IpcListeners listeners;
 
     if (!ipc_listen(listeners)) {

@@ -1,3 +1,4 @@
+#include "log.h"
 /*
 Copyright (C) 2026 ItsJokerZz
 
@@ -547,10 +548,47 @@ static void set_root_list_id(std::string &xml, const char *root_id) {
   xml.replace(open, close - open, root_id);
 }
 
+static std::string hen_options_xml() {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+  static const char layout[] = {
+#embed "../xml/hen_options.xml"
+      , 0};
+#pragma clang diagnostic pop
+  std::string xml(layout);
+  for (size_t at = xml.find("{NAME}"); at != std::string::npos;
+       at = xml.find("{NAME}", at + strlen(NAME)))
+    xml.replace(at, 6, NAME);
+
+  XMLDocument definitions;
+  if (definitions.Parse(xml.c_str()) != XML_SUCCESS ||
+      !definitions.RootElement()) {
+    hen_log(ERROR, "[NavOptions] Menu definitions could not be read");
+    return "";
+  }
+
+  XMLDocument doc;
+  XMLElement *list = begin_settings_doc(doc, "id_debug_settings", NAME " Options");
+  for (XMLElement *row = definitions.RootElement()->FirstChildElement(); row;
+       row = row->NextSiblingElement()) {
+    const char *id = row->Attribute("id"), *title = row->Attribute("title");
+    if (!id || !title) {
+      hen_log(WARN, "[NavOptions] Skipping an action without an id or title");
+      continue;
+    }
+    const char *detail = row->Attribute("detail");
+    add_row(doc, list, row->Name(), id, title, detail ? detail : "",
+            row->Attribute("icon"));
+  }
+  return print_settings_doc(doc);
+}
+
 std::string build_toolbox_page_xml(const std::string &page) {
   std::string xml;
 
-  if (page == kFolderPickPage)
+  if (page == "hen_options")
+    xml = hen_options_xml();
+  else if (page == kFolderPickPage)
     xml = folder_pick_xml();
   else if (page == kFolderEditPage)
     xml = folder_sort_xml();

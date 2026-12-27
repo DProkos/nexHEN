@@ -490,6 +490,8 @@ int on_press_detour(MonoObject *Instance, MonoObject *element, MonoObject *e) {
       notify("There is no running app to close");
   } else if (id == "id_restart_shellui") {
     ipc_send(ACTION, {(int32_t)ACTION_RESTART_SHELLUI});
+  } else if (id == "id_unload_hen") {
+    request_unload_prompt();
   } else if (id == "id_restart_daemon") {
     ipc_send(ACTION, {(int32_t)ACTION_RESTART_DAEMON});
   } else if (id == "id_remote_play") {

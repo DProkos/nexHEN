@@ -1936,3 +1936,307 @@ along with this program; see the file COPYING. If not, see
                             setters.length + " row setter(s)");
     }, WATCH_REPORT);
 })(typeof globalThis !== "undefined" ? globalThis : this);
+
+// BEGIN NEXHEN NAV UNLOAD OPTIONS
+(function (g) {
+  var NX = g.__nexhen;
+  if (!NX || typeof NX.finishElements !== "function" || NX.navOptionsInstalled ||
+      typeof WeakSet !== "function")
+    return;
+  NX.navOptionsInstalled = true;
+  var wrapped = new WeakSet(), React = null, native = null, fontSizes = null, PopupBoundary = null;
+  var iconUri = "/system_ex/vsh_asset/nexHENic.png";
+  var actions = [], listeners = [];
+
+  // Contribution point: register a row and its handler; the shared component
+  // owns modal focus, Back/Options dismissal and optional confirmation.
+  NX.henMenu = {
+    registerAction: function (action) {
+      if (!action || !/^[a-z][a-z0-9_]{0,47}$/.test(action.id) ||
+          typeof action.title !== "string" || !action.title ||
+          action.title.length > 80 || typeof action.onSelect !== "function" ||
+          actions.length >= 12 || actions.some(function (a) { return a.id === action.id; }))
+        return false;
+      var row = {id: action.id, title: action.title,
+                 detail: String(action.detail || "").substring(0, 240),
+                 onSelect: action.onSelect};
+      if (action.confirmation) {
+        if (!action.confirmation.title || !action.confirmation.message ||
+            !action.confirmation.confirmLabel)
+          return false;
+        row.confirmation = Object.freeze({
+          title: String(action.confirmation.title).substring(0, 100),
+          message: String(action.confirmation.message).substring(0, 600),
+          confirmLabel: String(action.confirmation.confirmLabel).substring(0, 80)
+        });
+      }
+      actions.push(Object.freeze(row));
+      listeners.slice().forEach(function (listener) { listener(); });
+      return true;
+    },
+    actions: function () { return actions.slice(); },
+    subscribe: function (listener) {
+      if (typeof listener !== "function") return function () {};
+      listeners.push(listener);
+      return function () {
+        var i = listeners.indexOf(listener);
+        if (i !== -1) listeners.splice(i, 1);
+      };
+    }
+  };
+  NX.henMenu.registerAction({
+    id: "unload_hen", title: "Unload HEN",
+    detail: "Reload Home and stop nexHEN.",
+    confirmation: {
+      title: "Unload HEN?",
+      message: "Home will reload and nexHEN will stop. Close games and package operations first. " +
+               "Service payloads and kstuff stay running. Your files are kept.",
+      confirmLabel: "Unload HEN"
+    },
+    onSelect: function () { NX.log("nav", "action unload_hen confirmed"); }
+  });
+
+  function runtime() {
+    React = React || NX.react();
+    var access = NX.access();
+    if (!native) {
+      try { native = access.kind ? access.require(1) : NX.dllExport("View"); }
+      catch (e) {}
+    }
+    if (!fontSizes) {
+      try {
+        fontSizes = (access.kind ? access.require(5) : NX.dllExport("FontSizePS") || {}).FontSizePS ||
+                    (native && native.FontSizePS);
+      } catch (e) {}
+    }
+    return React && typeof React.cloneElement === "function" &&
+           typeof React.createElement === "function" && typeof React.useState === "function" &&
+           typeof React.useRef === "function" && typeof React.useEffect === "function" &&
+           React.Fragment && typeof React.Component === "function" &&
+           native && native.View && native.Button && native.Text && native.Modal && native.FocusLayerPS &&
+           fontSizes && typeof fontSizes.SizeSmall === "number" &&
+           typeof fontSizes.SizeXSmall === "number";
+  }
+  function isHenIcon(icon) { return icon === iconUri || !!(icon && icon.uri === iconUri); }
+  function inspect(element, state, depth) {
+    if (!element || depth > 12) return;
+    if (Array.isArray(element)) {
+      element.forEach(function (child) { inspect(child, state, depth + 1); });
+      return;
+    }
+    if (typeof element !== "object") return;
+    if (wrapped.has(element)) { state.wired = true; return; }
+    var props = element.props;
+    if (!props) return;
+    if (element.type === native.Button) {
+      if (isHenIcon(props.icon) && typeof props.onPress === "function") state.hen++;
+      else state.other++;
+    }
+    inspect(props.children, state, depth + 1);
+  }
+  function stop(event) {
+    if (event && typeof event.stopPropagation === "function") event.stopPropagation();
+    return true;
+  }
+  function assignRef(ref, value) {
+    if (typeof ref === "function") ref(value);
+    else if (ref && typeof ref === "object") ref.current = value;
+  }
+  function focus(node) {
+    if (node && typeof node.focus === "function") {
+      try { node.focus(); } catch (e) { NX.log("nav", "dropdown focus unavailable"); }
+    }
+  }
+  function later(callback) {
+    if (typeof g.setTimeout === "function") return g.setTimeout(callback, 0);
+    callback(); return null;
+  }
+  function retainTriggerRef(element, trigger, depth) {
+    if (!element || depth > 12) return element;
+    if (Array.isArray(element)) {
+      var mapped = element.map(function (child) { return retainTriggerRef(child, trigger, depth + 1); });
+      return mapped.some(function (child, i) { return child !== element[i]; }) ? mapped : element;
+    }
+    if (typeof element !== "object" || !element.props) return element;
+    if (element.type === native.Button && isHenIcon(element.props.icon)) {
+      var originalRef = element.ref;
+      return React.cloneElement(element, {ref: function (node) {
+        trigger.current = node;
+        assignRef(originalRef, node);
+      }});
+    }
+    var children = retainTriggerRef(element.props.children, trigger, depth + 1);
+    return children === element.props.children ? element : React.cloneElement(element, {children: children});
+  }
+  function popupBoundary() {
+    if (PopupBoundary) return PopupBoundary;
+    PopupBoundary = function NexHenPopupBoundary(props) {
+      React.Component.call(this, props);
+      this.state = {failed: false};
+    };
+    PopupBoundary.prototype = Object.create(React.Component.prototype);
+    PopupBoundary.prototype.constructor = PopupBoundary;
+    PopupBoundary.getDerivedStateFromError = function () { return {failed: true}; };
+    PopupBoundary.prototype.componentDidCatch = function (error, info) {
+      NX.log("nav", "dropdown render failed: " + String(error).substring(0, 240) +
+             " " + String(info && info.componentStack || "").substring(0, 480));
+      this.props.onFailure();
+    };
+    PopupBoundary.prototype.render = function () {
+      return this.state.failed ? null : this.props.children;
+    };
+    PopupBoundary.nexhenPopupBoundary = true;
+    return PopupBoundary;
+  }
+  function HenNavMenu(props) {
+    var phaseState = React.useState("closed"), phase = phaseState[0], setPhase = phaseState[1];
+    var choiceState = React.useState(null), choice = choiceState[0], setChoice = choiceState[1];
+    var focusState = React.useState(""), focused = focusState[0], setFocused = focusState[1];
+    var revision = React.useState(0), bump = revision[1];
+    var anchor = React.useRef(null), trigger = React.useRef(null), first = React.useRef(null);
+    var current = React.useRef("closed"), dispatched = React.useRef(false);
+    var failed = React.useRef(false);
+    var position = React.useState({left: 1188, top: 126}), at = position[0], setAt = position[1];
+    React.useEffect(function () {
+      return NX.henMenu.subscribe(function () { bump(function (n) { return n + 1; }); });
+    }, []);
+    React.useEffect(function () {
+      if (phase === "closed") return;
+      var timer = later(function () { if (current.current !== "closed") focus(first.current); });
+      return function () {
+        if (timer !== null && typeof g.clearTimeout === "function") g.clearTimeout(timer);
+      };
+    }, [phase]);
+
+    function close(event) {
+      current.current = "closed"; setPhase("closed"); setChoice(null);
+      NX.log("nav", "dropdown closed");
+      later(function () { if (current.current === "closed") focus(trigger.current || anchor.current); });
+      return stop(event);
+    }
+    function locate() {
+      var node = anchor.current;
+      function measured(x, y, width, height) {
+        if (current.current === "closed" || !isFinite(x) || !isFinite(y) ||
+            !isFinite(width) || !isFinite(height) || width <= 0 || height <= 0)
+          return;
+        // The Home coordinate system is 1920x1080; keep the panel inside its
+        // safe area if the native anchor reports a position near an edge.
+        setAt({left: Math.max(80, Math.min(1320, x + width / 2 - 260)),
+               top: Math.max(126, Math.min(600, y + height + 24))});
+      }
+      try {
+        if (node && typeof node.measureInWindow === "function")
+          node.measureInWindow(measured);
+        else if (node && typeof node.measure === "function")
+          node.measure(function (x, y, width, height, pageX, pageY) {
+            measured(pageX, pageY, width, height);
+          });
+      } catch (e) { NX.log("nav", "dropdown using Home safe-area position"); }
+    }
+    function open(event) {
+      if (failed.current) {
+        NX.log("nav", "dropdown disabled after render failure; no automatic retry");
+        return stop(event);
+      }
+      if (current.current !== "closed") return close(event);
+      dispatched.current = false; current.current = "actions";
+      setChoice(null); setFocused(""); setPhase("actions"); locate();
+      NX.log("nav", "dropdown opened");
+      return stop(event);
+    }
+    function execute(action) {
+      if (dispatched.current || current.current === "closed") return;
+      dispatched.current = true;
+      close();
+      // No command is emitted by opening, dismissing, cancelling or focusing.
+      action.onSelect();
+    }
+    function choose(action) {
+      if (current.current !== "actions") return;
+      if (!action.confirmation) { execute(action); return; }
+      current.current = "confirm"; setChoice(action); setFocused(""); setPhase("confirm");
+      NX.log("nav", "dropdown confirmation " + action.id);
+    }
+    function cancel() {
+      if (current.current !== "confirm") return;
+      NX.log("nav", "dropdown cancel " + (choice ? choice.id : "unknown"));
+      current.current = "actions"; setPhase("actions"); setChoice(null); setFocused("");
+    }
+    var originalRef = props.element.ref;
+    var view = React.cloneElement(props.element, {
+      ref: function (node) { anchor.current = node; assignRef(originalRef, node); },
+      onOptionsKeyDown: open,
+      children: retainTriggerRef(props.element.props.children, trigger, 0)
+    });
+    var modal = null;
+    if (phase !== "closed") {
+      var rows = phase === "confirm" ? [
+        {id: "cancel", title: "Cancel", detail: "Keep HEN running.", onPress: cancel},
+        {id: "confirm", title: choice.confirmation.confirmLabel, detail: "", onPress: function () {
+          if (current.current === "confirm") execute(choice);
+        }}
+      ] : NX.henMenu.actions().map(function (a) {
+        return {id: a.id, title: a.title, detail: a.detail, onPress: function () { choose(a); }};
+      });
+      var buttons = rows.map(function (row, i) {
+        var active = focused ? focused === row.id : i === 0;
+        return React.createElement(native.View, {
+          key: row.id, testID: "nexhen-action-" + row.id, focusable: true,
+          ref: i === 0 ? function (node) { first.current = node; } : undefined,
+          onFocus: function () { setFocused(row.id); }, onPress: row.onPress,
+          style: {minHeight: 78, padding: 18, marginHorizontal: 12, marginVertical: 4,
+                  borderRadius: 6, borderWidth: 2, borderColor: active ? "#eeeeee" : "transparent",
+                  backgroundColor: active ? "#686868" : "transparent"}
+        }, React.createElement(native.View, {},
+          React.createElement(native.Text, {style: {color: "#ffffff", fontSize: fontSizes.SizeSmall}}, row.title),
+          row.detail ? React.createElement(native.Text, {
+            style: {color: "#dddddd", fontSize: fontSizes.SizeXSmall, marginTop: 6}
+          }, row.detail) : null));
+      });
+      var heading = phase === "confirm" ? choice.confirmation.title : "nexHEN Options";
+      var panel = React.createElement(native.View, {
+        lightMat: "auto", testID: "nexhen-dropdown-panel",
+        style: {width: 520, borderRadius: 16, backgroundColor: "#414141", paddingVertical: 14}
+      }, React.createElement(native.Text, {
+        style: {color: "#ffffff", fontSize: fontSizes.SizeSmall, marginHorizontal: 30, marginVertical: 14}
+      }, heading), phase === "confirm" ? React.createElement(native.Text, {
+        style: {color: "#dddddd", fontSize: fontSizes.SizeXSmall, marginHorizontal: 30, marginBottom: 14}
+      }, choice.confirmation.message) : null,
+      React.createElement(native.ScrollView || native.View, {
+        style: {maxHeight: 540}, testID: "nexhen-dropdown-actions"
+      }, buttons));
+      modal = React.createElement(native.Modal, {
+        visible: true,
+        // RNPS Modal uses show/hide animation objects, not RN mobile strings.
+        animationType: {show: {duration: 0, delay: 0, type: "linear"},
+                        hide: {duration: 0, delay: 0, type: "linear"}},
+        style: {flex: 1, top: 0, left: 0}, testID: "nexhen-options-dropdown",
+        onRequestClose: close, onShow: function () { focus(first.current); }
+      }, React.createElement(native.FocusLayerPS, {
+        style: {position: "absolute", left: at.left, top: at.top},
+        onOptionsKeyDown: close
+      }, panel));
+      modal = React.createElement(popupBoundary(), {
+        onFailure: function () { failed.current = true; close(); }
+      }, modal);
+    }
+    return React.createElement(React.Fragment, null, view, modal);
+  }
+  NX.finishElements(function (type, props, made) {
+    if (!props || !made || !runtime() || type !== native.View ||
+        typeof props.onOptionsKeyDown === "function") return made;
+    var state = {hen: 0, other: 0, wired: false};
+    inspect(props.children, state, 0);
+    if (state.hen !== 1 || state.other || state.wired) return made;
+    var next = React.createElement(HenNavMenu, {key: made.key, element: made});
+    wrapped.add(next);
+    if (!NX.navOptionsBound) {
+      NX.navOptionsBound = true;
+      NX.log("nav", "Options dropdown attached to native HEN View");
+      NX.log("nav", "dropdown FontSizePS Small=" + fontSizes.SizeSmall + " XSmall=" + fontSizes.SizeXSmall);
+    }
+    return next;
+  });
+})(typeof globalThis !== "undefined" ? globalThis : this);
+// END NEXHEN NAV UNLOAD OPTIONS

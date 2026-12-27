@@ -265,3 +265,9 @@ const SliderSpec *slider_items();
 extern const size_t slider_item_count;
 
 #endif
+
+void request_unload_prompt();
+void request_confirmed_hen_unload();
+void poll_unload_prompt();
+void request_hen_options();
+void open_hen_options();

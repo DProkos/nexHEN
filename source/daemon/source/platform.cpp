@@ -50,7 +50,7 @@ bool daemon_should_stop() {
   return daemon_stopping;
 #endif
 #ifdef __PROSPERO__
-  return false;
+  return unload_requested();
 #endif
 }
 
