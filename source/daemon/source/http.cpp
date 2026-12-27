@@ -723,20 +723,12 @@ static bool download_update(const std::string &url, const char *path) {
   if (!download_to(url.c_str(), path))
     return false;
 
-  const std::string zip = read_text_file(path);
+  const MappedFile file(path, 0);
+  const std::string_view zip(reinterpret_cast<const char *>(file.data),
+                             file.size);
 
-  if (!zip.starts_with("PK\x03\x04"))
-    return true;
-
-  std::string elf;
-
-  each_zip_entry(zip, [&](const std::string &name, const std::string &data) {
-    if (name == NAME "-" PLATFORM_NAME ".elf")
-      elf = data;
-  });
-
-  if (!elf.empty() &&
-      write_asset(path, (const uint8_t *)elf.data(), elf.size()))
+  if (!zip.starts_with("PK\x03\x04") ||
+      unzip_file(zip, NAME "-" PLATFORM_NAME ".elf", path))
     return true;
 
   hen_log(ERROR, "[Update] %s has no " NAME "-" PLATFORM_NAME ".elf",
@@ -829,11 +821,17 @@ static void *update_check_thread(void *) {
     return nullptr;
   }
 
-  if (nightly)
-    head = read_text_file(UPDATE_FILE ".tmp");
+  release_tag latest;
 
-  const release_tag latest = image_release(
-      reinterpret_cast<const uint8_t *>(head.data()), head.size());
+  if (nightly) {
+    const MappedFile image(UPDATE_FILE ".tmp", 0);
+
+    latest = image_release(image.data, image.size);
+  } else {
+    latest = image_release(reinterpret_cast<const uint8_t *>(head.data()),
+                           head.size());
+  }
+
   const release_tag running = running_release();
 
   head.clear();

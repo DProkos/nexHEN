@@ -78,13 +78,10 @@ hfr_stub_regbuf:
   jmp qword ptr [rip + .Lhfr + 0x4008]
 .Lhfr_ref1:
 .Lhfr_set:
-  mov al, 1
-  xchg byte ptr [rip + .Lhfr + 0x4021], al
-.Lhfr_ref2:
-  test al, al
-  jnz 6f
   push rbx
   mov ebx, edi
+  mov byte ptr [rip + .Lhfr + 0x4021], 1
+.Lhfr_ref2:
   mov esi, 15
   xor edx, edx
   xor ecx, ecx
@@ -119,14 +116,13 @@ hfr_stub_regbuf:
 .Lhfr_ref8:
 5:
   pop rbx
-6:
   ret
 hfr_stub_end:
   .p2align 2
 hfr_stub_refs:
   .long .Lhfr_ref0 - 4 - .Lhfr
   .long .Lhfr_ref1 - 4 - .Lhfr
-  .long .Lhfr_ref2 - 4 - .Lhfr
+  .long .Lhfr_ref2 - 5 - .Lhfr
   .long .Lhfr_ref3 - 4 - .Lhfr
   .long .Lhfr_ref4 - 4 - .Lhfr
   .long .Lhfr_ref5 - 4 - .Lhfr

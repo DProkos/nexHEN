@@ -156,6 +156,7 @@ struct abi_spoof {
 struct process_info;
 bool plugin_visible(const process_info &game, const std::string &path);
 GameRoom game_room(const process_info &game);
+void open_game_code(pid_t pid);
 void start_early_load_watch();
 pid_t held_game_pid();
 long module_call(bool load, pid_t pid, const char *path, uint32_t handle,
@@ -185,8 +186,10 @@ bool download_cheats(int source, const std::string &title_id = "",
 
 std::string patch_list_status(const std::string &tid);
 int each_zip_entry(
-    const std::string &zip,
+    std::string_view zip,
     const std::function<void(const std::string &, const std::string &)> &visit);
+bool unzip_file(std::string_view zip, const std::string &wanted,
+                const char *path);
 bool set_patch(const std::string &request, bool enabled);
 bool download_patches(int source);
 bool patches_wanted(const std::string &tid);

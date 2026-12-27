@@ -1215,10 +1215,21 @@ struct switch_lock {
   ~switch_lock() { switching_pid = -1; }
 };
 
+#ifdef __ORBIS__
+static PluginCall load_system_module(pid_t pid, const char *path,
+                                     decltype(load_module) &load);
+#endif
+
 static bool switch_game_plugin(const process_info &process,
                                const std::string &path, bool elf, bool enabled,
                                std::string &message) {
   const switch_lock lock(process.process_id);
+  const bool system = process.tid.starts_with("NPXS");
+
+  const bool present = enabled && game_plugin_loaded(process, path, elf);
+
+  if (enabled && !system && !present)
+    open_game_code(process.process_id);
 
   if (elf) {
     if (!enabled) {
@@ -1226,8 +1237,8 @@ static bool switch_game_plugin(const process_info &process,
       return false;
     }
 
-    bool loaded = game_plugin_loaded(process, path, elf) ||
-                  inject_game_elf(process, path, game_room(process));
+    bool loaded =
+        present || inject_game_elf(process, path, game_room(process));
 
     message = loaded ? "1" : elf_failure;
 
@@ -1235,14 +1246,12 @@ static bool switch_game_plugin(const process_info &process,
   }
 
   if (enabled) {
-    if (game_plugin_loaded(process, path, elf)) {
+    if (present) {
       message = "1";
       return true;
     }
 
     make_plugin_executable(path);
-
-    const bool system = process.tid.starts_with("NPXS");
 
     if (!system)
       plugin_visible(process, path);
@@ -1252,9 +1261,16 @@ static bool switch_game_plugin(const process_info &process,
         spoof.path_for(path, process.tid, process.process_id);
     const std::string inside =
         system ? system_view(spoofed) : sandbox_view(spoofed);
-    const PluginCall call =
-        load_plugin(process.process_id, inside.c_str(), plugin_load_timeout_ms,
-                    game_room(process));
+    PluginCall call{};
+
+#ifdef __ORBIS__
+    if (system)
+      call =
+          load_system_module(process.process_id, inside.c_str(), load_plugin);
+    else
+#endif
+      call = load_plugin(process.process_id, inside.c_str(),
+                         plugin_load_timeout_ms, game_room(process));
 
     log_plugin_call("load", inside, process.process_id, call);
     message = call.done ? "1" : plugin_error(call.failure, true);
@@ -1908,8 +1924,9 @@ static bool load_denied(const PluginCall &call) {
          call.result == (int)0x8002000D;
 }
 
-static PluginCall load_system_module(pid_t pid, const char *path) {
-  PluginCall call = load_module(pid, path, plugin_load_timeout_ms);
+static PluginCall load_system_module(pid_t pid, const char *path,
+                                     decltype(load_module) &load) {
+  PluginCall call = load(pid, path, plugin_load_timeout_ms, {});
 
   if (!load_denied(call))
     return call;
@@ -1917,7 +1934,7 @@ static PluginCall load_system_module(pid_t pid, const char *path) {
   const exec_window window(pid, path);
 
   if (window.allowed)
-    call = load_module(pid, path, plugin_load_timeout_ms);
+    call = load(pid, path, plugin_load_timeout_ms, {});
 
   if (!load_denied(call) || app_is_unjailed(pid))
     return call;
@@ -1932,7 +1949,7 @@ static PluginCall load_system_module(pid_t pid, const char *path) {
 
   hen_log(INFO, "[Plugins] %s was denied; retrying with raised credentials",
           path);
-  call = load_module(pid, path, plugin_load_timeout_ms);
+  call = load(pid, path, plugin_load_timeout_ms, {});
 
   if (!jail_process(pid, creds))
     hen_log(ERROR, "[Plugins] Could not restore the credentials of PID %d",
@@ -1971,7 +1988,7 @@ long module_call(bool load, pid_t pid, const char *path, uint32_t handle,
 
 #ifdef __ORBIS__
     if (load && system)
-      call = load_system_module(pid, path);
+      call = load_system_module(pid, path, load_module);
     else
 #endif
       call = load ? load_module(pid, path, plugin_load_timeout_ms,

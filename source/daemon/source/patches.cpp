@@ -877,8 +877,16 @@ const char *apply_line(const patch_target &target, const game_patch &patch,
 
 }
 
-static bool zip_entry(const std::string &zip, size_t header, std::string &name,
-                      std::string &data) {
+static constexpr size_t kUnzipChunk = 0x10000;
+
+struct zip_item {
+  std::string_view packed;
+  uint32_t method = 0;
+  uint32_t size = 0;
+};
+
+static bool zip_entry(std::string_view zip, size_t header, std::string &name,
+                      zip_item &item) {
   auto u16 = [&](size_t at) {
     return (uint32_t)(uint8_t)zip[at] | (uint32_t)(uint8_t)zip[at + 1] << 8;
   };
@@ -887,9 +895,11 @@ static bool zip_entry(const std::string &zip, size_t header, std::string &name,
   if (header + 46 > zip.size() || u32(header) != 0x02014b50)
     return false;
 
-  const uint32_t method = u16(header + 10), packed = u32(header + 20),
-                 size = u32(header + 24), name_length = u16(header + 28);
+  const uint32_t packed = u32(header + 20), name_length = u16(header + 28);
   const size_t local = u32(header + 42);
+
+  item.method = u16(header + 10);
+  item.size = u32(header + 24);
 
   if (header + 46 + name_length > zip.size() || local + 30 > zip.size())
     return false;
@@ -901,36 +911,50 @@ static bool zip_entry(const std::string &zip, size_t header, std::string &name,
   if (start + packed > zip.size())
     return false;
 
-  if (method == 0) {
-    data = zip.substr(start, packed);
-    return true;
-  }
+  item.packed = zip.substr(start, packed);
 
-  if (method != 8)
+  return true;
+}
+
+static bool
+unpack_entry(const zip_item &item,
+             const std::function<bool(const char *, size_t)> &write) {
+  if (item.method == 0)
+    return write(item.packed.data(), item.packed.size());
+
+  if (item.method != 8)
     return false;
-
-  data.assign(size, '\0');
 
   z_stream stream{};
 
   if (inflateInit2(&stream, -MAX_WBITS) != Z_OK)
     return false;
 
-  stream.next_in = (Bytef *)zip.data() + start;
-  stream.avail_in = packed;
-  stream.next_out = (Bytef *)data.data();
-  stream.avail_out = size;
+  std::vector<char> chunk(std::clamp<size_t>(item.size, 1, kUnzipChunk));
+  int result = Z_OK;
 
-  const int result = inflate(&stream, Z_FINISH);
+  stream.next_in = (Bytef *)item.packed.data();
+  stream.avail_in = item.packed.size();
+
+  while (result == Z_OK) {
+    stream.next_out = (Bytef *)chunk.data();
+    stream.avail_out = chunk.size();
+    result = inflate(&stream, Z_NO_FLUSH);
+
+    const size_t count = chunk.size() - stream.avail_out;
+
+    if (count && !write(chunk.data(), count))
+      result = Z_ERRNO;
+  }
 
   inflateEnd(&stream);
 
-  return result == Z_STREAM_END && stream.total_out == size;
+  return result == Z_STREAM_END && stream.total_out == item.size;
 }
 
-int each_zip_entry(const std::string &zip,
-                   const std::function<void(const std::string &,
-                                            const std::string &)> &visit) {
+static int walk_zip(
+    std::string_view zip,
+    const std::function<bool(const std::string &, const zip_item &)> &visit) {
   auto u16 = [&](size_t at) {
     return (uint32_t)(uint8_t)zip[at] | (uint32_t)(uint8_t)zip[at + 1] << 8;
   };
@@ -949,7 +973,8 @@ int each_zip_entry(const std::string &zip,
   int seen = 0;
 
   for (uint32_t i = 0; i < count; ++i) {
-    std::string name, data;
+    std::string name;
+    zip_item item;
 
     if (header + 46 > zip.size())
       break;
@@ -957,16 +982,68 @@ int each_zip_entry(const std::string &zip,
     const size_t next =
         header + 46 + u16(header + 28) + u16(header + 30) + u16(header + 32);
 
-    if (zip_entry(zip, header, name, data)) {
-      visit(name, data);
+    if (zip_entry(zip, header, name, item) && visit(name, item))
       ++seen;
-    }
 
     unpack_progress(i + 1, count);
     header = next;
   }
 
   return seen;
+}
+
+int each_zip_entry(std::string_view zip,
+                   const std::function<void(const std::string &,
+                                            const std::string &)> &visit) {
+  return walk_zip(zip, [&](const std::string &name, const zip_item &item) {
+    std::string data;
+
+    data.reserve(item.size);
+
+    if (!unpack_entry(item, [&](const char *bytes, size_t count) {
+          data.append(bytes, count);
+          return true;
+        }))
+      return false;
+
+    visit(name, data);
+
+    return true;
+  });
+}
+
+bool unzip_file(std::string_view zip, const std::string &wanted,
+                const char *path) {
+  const std::string temporary = std::string(path) + ".tmp";
+  bool saved = false;
+
+  walk_zip(zip, [&](const std::string &name, const zip_item &item) {
+    if (saved || name != wanted)
+      return false;
+
+    const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+
+    if (fd < 0)
+      return false;
+
+    saved = unpack_entry(item,
+                         [&](const char *bytes, size_t count) {
+                           return write_all(fd, bytes, count);
+                         }) &&
+            !fsync(fd);
+
+    if (close(fd))
+      saved = false;
+
+    return saved;
+  });
+
+  if (saved && !rename(temporary.c_str(), path))
+    return true;
+
+  unlink(temporary.c_str());
+
+  return false;
 }
 
 namespace {

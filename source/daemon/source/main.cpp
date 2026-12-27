@@ -586,6 +586,9 @@ static void *app_thread(void *) {
           abi_spoof spoof;
           const std::string path =
               spoof.path_for(binding.path, tid, current_pid);
+
+          open_game_code(current_pid);
+
           const PluginCall call =
               load_plugin(current_pid, path.c_str(), remote_timeout_ms,
                           game_room(get_process(current_pid)));

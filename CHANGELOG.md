@@ -43,6 +43,11 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - **Fan Target** now says why when the console doesn't take the new target, instead of quietly going back to the old one. ([#150](https://github.com/ItsJokerZz/nexHEN/issues/150))
 - The log says which setting was changed, not only its new value. ([#147](https://github.com/ItsJokerZz/nexHEN/issues/147))
 
+#### Service fixes
+
+- The GDB server no longer keeps a processor core busy after a connection to it closes. nexHEN's own check that the server is running was enough to start it. ([#180](https://github.com/ItsJokerZz/nexHEN/issues/180))
+- The shell server no longer leaves finished `sh` processes behind. ([#180](https://github.com/ItsJokerZz/nexHEN/issues/180))
+
 <br>
 
 ### PS5
@@ -90,10 +95,12 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - Extra Memory for PS4 Games no longer misses a game opened just after nexHEN is loaded again or updates itself. nexHEN spent 4 to 6 seconds on every load finding where the console keeps that setting, and a game opened in that time got nothing. It now remembers the place until the console restarts, so only the first load after a restart has to search. If a game is still opened too early, the log says so.
 - Extra Memory for PS4 Games now also works when another app, such as VLC, is already open. Before, the game got nothing until that app was closed. If the game closes while the other app stays open, the memory is taken back, so it isn't added to the next app you open. On 1.xx, 2.xx and 14.xx nexHEN also looks for the game's memory in the right place, where a game got at most 3 GB.
 - Games are now marked as able to run at 120Hz in the system itself. Without that, the console could refuse 120Hz and nexHEN said the display does not support it, and plugins that ask for 120Hz themselves were refused too. ([#149](https://github.com/ItsJokerZz/nexHEN/issues/149))
+- **120Hz for Games** asks for 120Hz again whenever the game sets up its display. Before, it asked once, so a game could fall back to 60Hz while starting, and patches made for 120Hz, such as 40 FPS ones, ran at half their speed. ([#183](https://github.com/ItsJokerZz/nexHEN/issues/183))
 
 #### Plugins
 
 - Plugins built with the GoldHEN SDK can use its calls (syscall 500) on PS5 as they do on PS4: log messages, jailbreak, game info, reading and writing game memory, and loading or unloading modules. nexHEN answers the calls itself, so the plugin file doesn't need to change.
+- Before a plugin loads, nexHEN makes the code of the game and the libraries it started with readable, for PS4 and PS5 games. The console normally only lets that code run, so a plugin that searched it or copied parts of it for a hook could crash the game. This doesn't depend on the firmware. Code that 14.00 and up locks completely is left alone.
 
 #### Plugin fixes
 
@@ -104,6 +111,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - Automatic plugins also start before the game when the console locks its code, on 14.00 and later.
 - Unsigned `.prx` and `.sprx` plugins are signed when they load automatically too. Before, nexHEN only signed them when you loaded them by hand.
 - Fake-signed `.self` plugins that hold a program are loaded like plain ELF plugins.
+- Loading an ELF plugin into a PS5 game that is already running no longer fails or makes the game fault, depending on what the game had on its stack at that moment.
 
 #### Payload and service fixes
 
@@ -120,9 +128,18 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - Payloads can use the kernel call GoldHEN provides (syscall 11) once nexHEN is loaded, to read and write kernel memory. Before, payloads that needed it could not find the kernel and failed. ([#162](https://github.com/ItsJokerZz/nexHEN/issues/162))
 
+#### Toolbox fixes
+
+- With **Nightly Builds** on, checking for an update no longer unpacks the whole build in memory. That could close nexHEN's background service, and every toolbox switch then turned itself back off. ([#178](https://github.com/ItsJokerZz/nexHEN/issues/178))
+
+#### Service fixes
+
+- The web server closes connections that were cut off by rest mode instead of keeping the processor busy with them. ([#180](https://github.com/ItsJokerZz/nexHEN/issues/180))
+
 #### Plugin fixes
 
 - Apps that load their own module into the home screen through syscall 500, such as SSPI for background downloads, are no longer refused with a permission error. The home screen keeps its own view of the console's folders while the module loads. ([#88](https://github.com/ItsJokerZz/nexHEN/issues/88))
+- Plugins set for the home screen, such as Teka, load again, both automatically and from the toolbox. They were refused with the same permission error.
 
 #### Overlay fixes
 
