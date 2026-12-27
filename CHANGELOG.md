@@ -38,6 +38,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - Payloads such as BetterLAN are no longer closed right after starting when the console's temporary folder is full.
 - nexHEN makes that folder bigger on every start. On some boots it couldn't find the folder's size limit, so the folder stayed at 256 KB and filled up.
 
+#### Toolbox
+
+- **Update at Startup**, under **Date and Time**, is now **Update Automatically** and also sets the clock after the console wakes from rest mode. If the network isn't back yet, it tries again for about a minute. ([#143](https://github.com/ItsJokerZz/nexHEN/issues/143))
+
 #### Toolbox fixes
 
 - **Fan Target** now says why when the console doesn't take the new target, instead of quietly going back to the old one. ([#150](https://github.com/ItsJokerZz/nexHEN/issues/150))
@@ -66,6 +70,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - Cheats that change a system library are refused, because every running app shares those files.
 - If a game doesn't start in Pro mode, patches that need Pro mode are left out and a notification says to start the game again. Applying them anyway could hang the game, such as Driveclub.
 - PS4 games with a patch turned on can output 4K or 1440p without PS4 Pro mode, on every firmware. Before, normal games were refused anything above 1080p, and Pro mode gives them a different graphics driver that most of them can't run with. Patches made for the normal PS4, such as shadPS4's 4K and 1440p output patches, work as they are. If `NeoRequires="pro"` was added to one by hand it can stay; only NEO Enabler's own patches start Pro mode now. Only 3840x2160 and 2560x1440 work this way; other sizes above 1080p, such as 1800p, still need a Pro mode patch. ([#140](https://github.com/ItsJokerZz/nexHEN/issues/140))
+
+#### Home screen
+
+- Press Options on the nexHEN button to unload nexHEN. The home screen restarts without it, while kstuff and payloads that are already running stay on. It is refused while a game or app is open or packages are installing. ([#171](https://github.com/ItsJokerZz/nexHEN/pull/171))
 
 #### Home screen fixes
 

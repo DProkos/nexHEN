@@ -706,7 +706,7 @@ static void *shellui_thread(void *) {
   bool rested = false;
   int failures = 0;
 
-  while (!daemon_should_stop()) {
+  while (true) {
     const process_info shell = shell_process();
 
     if (rest_active())
@@ -745,10 +745,6 @@ static void *shellui_thread(void *) {
       sleep(1);
       continue;
     }
-
-    std::unique_lock<std::mutex> lifecycle(shellui_lifecycle_mutex());
-    if (daemon_should_stop())
-      break;
 
     if (first)
       arm_disc_pass();
@@ -807,7 +803,6 @@ static void *shellui_thread(void *) {
     injected = shell;
     injected_at = uptime_ms() / 1000;
     rested = false;
-    lifecycle.unlock();
     sleep(1);
   }
 
@@ -815,7 +810,7 @@ static void *shellui_thread(void *) {
 }
 
 static void *server_thread(void *) {
-  while (!daemon_should_stop()) {
+  while (true) {
     IpcListeners listeners;
 
     if (!ipc_listen(listeners)) {
@@ -924,7 +919,7 @@ int main() {
 
   start_services();
   spawn_thread(play_time_thread);
-  sync_clock_at_start();
+  auto_sync_clock();
   update_fan_control();
   mkdir(PKGS_DIR, 0755);
 #endif
@@ -974,7 +969,7 @@ int main() {
   start_services();
   start_etahen_ipc();
 
-  sync_clock_at_start();
+  auto_sync_clock();
   reap_sandboxes();
   mount_data_everywhere();
 

@@ -72,6 +72,7 @@ nexHEN speaks the same language as the HENs you already use, so your tools keep 
 - Play time for every game, in the first row of its Information page. That page also shows the installed version, update included. **PS4**: its size is the size of the installed files.
 - **PS5**: home folders. Use **Add to New Folder** or **Add to Existing Folder** from a game's options, then **Edit**, **Rename** or **Delete Folder** from the folder's own options. Uninstalled games leave their folder by themselves.
 - **PS5**: a **Folder Default** sort in the library, and library search on firmware without a native one, keeping the stock sort and filter.
+- **PS5**: press Options on the nexHEN button to unload nexHEN and go back to the stock home screen.
 
 ## Game overlay
 

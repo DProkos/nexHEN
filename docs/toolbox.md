@@ -120,7 +120,7 @@ A switch for each service in the [service list](features.md#services); each one 
 | --- | --- |
 | Update Date and Time | Sets the clock now from the chosen source |
 | Update Source | Google (time.google.com), Fake Date (2025/01/01), NTP Pool (pool.ntp.org), Cloudflare (time.cloudflare.com) or Alibaba (ntp.aliyun.com) |
-| Update at Startup | Sets the clock every time nexHEN loads |
+| Update Automatically | Sets the clock every time nexHEN loads and after the console wakes from rest mode |
 
 ### Controller Shortcuts
 

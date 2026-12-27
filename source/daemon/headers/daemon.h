@@ -22,7 +22,6 @@ along with this program; see the file COPYING. If not, see
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <mutex>
 #include <string>
 #include <sys/types.h>
 #include <vector>
@@ -71,6 +70,8 @@ bool self_program_headers(const std::string &path,
 
 bool restart_allowed(bool daemon, std::string &message);
 void restart_now(bool daemon);
+bool unload_allowed(std::string &message);
+void unload_now();
 
 bool mount_drives(bool wanted, std::string &message);
 
@@ -84,7 +85,7 @@ void unpack_progress(uint64_t done, uint64_t total);
 uint64_t github_archive_entries(const std::string &url);
 std::string progress_status();
 bool sync_clock(std::string &message);
-void sync_clock_at_start();
+void auto_sync_clock();
 
 #ifdef __ORBIS__
 bool revive_services();
@@ -261,9 +262,3 @@ void *headset_thread(void *);
 void *game_memory_thread(void *);
 void wait_game_flexible(pid_t pid);
 #endif
-
-// PS5 unloading serializes with ShellUI injection and never relaunches HEN.
-bool unload_requested();
-std::mutex &shellui_lifecycle_mutex();
-bool unload_allowed(std::string &message);
-void unload_now();

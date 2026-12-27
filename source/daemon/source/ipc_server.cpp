@@ -132,7 +132,12 @@ struct Request {
   bool flag(size_t index) const { return args[index].number != 0; }
 };
 
-enum After { AFTER_NOTHING, AFTER_RESTART_SHELLUI, AFTER_RESTART_DAEMON, AFTER_UNLOAD_HEN };
+enum After {
+  AFTER_NOTHING,
+  AFTER_RESTART_SHELLUI,
+  AFTER_RESTART_DAEMON,
+  AFTER_UNLOAD
+};
 
 struct Reply {
   uint32_t status = IPC_OK;
@@ -546,6 +551,17 @@ Reply restart(bool daemon) {
           daemon ? AFTER_RESTART_DAEMON : AFTER_RESTART_SHELLUI};
 }
 
+Reply unload() {
+  std::string message;
+
+  if (!unload_allowed(message)) {
+    notify("%s", message.c_str());
+    return fail(message);
+  }
+
+  return {IPC_OK, message, AFTER_UNLOAD};
+}
+
 Reply clock_sync() {
   std::string message;
   bool queued = sync_clock(message);
@@ -568,10 +584,8 @@ Reply action(Request &request) {
   case ACTION_RESTART_DAEMON:
     return restart(true);
 
-  case ACTION_UNLOAD_HEN:
-    if (!unload_allowed(message))
-      return fail(message);
-    return {IPC_OK, message, AFTER_UNLOAD_HEN};
+  case ACTION_UNLOAD:
+    return unload();
 
   case ACTION_UPDATE:
     if (number_arg(request, 1, value))
@@ -878,7 +892,7 @@ void serve_client(int client, bool network) {
     restart_now(false);
   else if (reply.after == AFTER_RESTART_DAEMON)
     restart_now(true);
-  else if (reply.after == AFTER_UNLOAD_HEN)
+  else if (reply.after == AFTER_UNLOAD)
     unload_now();
 }
 

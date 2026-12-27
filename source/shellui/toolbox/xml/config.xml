@@ -118,7 +118,7 @@ along with this program; see the file COPYING. If not, see
         <list_item id="id_config_datetime_source_cloudflare" title="Cloudflare (time.cloudflare.com)"/>
         <list_item id="id_config_datetime_source_alibaba" title="Alibaba (ntp.aliyun.com)"/>
       </list>
-      <list id="id_config_datetime_auto" title="Update at Startup" detail="Sets the clock every time {NAME} loads">
+      <list id="id_config_datetime_auto" title="Update Automatically" detail="Sets the clock every time {NAME} loads and after rest mode">
         <list_item id="id_config_datetime_auto_off" title="Off"/>
         <list_item id="id_config_datetime_auto_on" title="On"/>
       </list>

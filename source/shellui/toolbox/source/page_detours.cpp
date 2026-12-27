@@ -768,8 +768,6 @@ static void open_folder_page(const char *page) {
              reinterpret_cast<MonoString *>(none.get()));
 }
 
-void open_hen_options() { open_folder_page("hen_options"); }
-
 static bool route_boot(MonoString *uri, int opt,
                        MonoString *titleIdForBootAction) {
   if (uri && Mono_to_String(uri).find("nexhenClose=1") != std::string::npos) {

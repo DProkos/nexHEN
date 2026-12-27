@@ -285,13 +285,12 @@ static bool finished_state(QState s) {
 }
 
 bool pkg_queue_busy() {
-  MtxGuard guard(g_mtx);
-  if (upload_threads.load())
-    return true;
-  for (const QItem &item : g_queue)
-    if (!finished_state(item.state))
-      return true;
-  return false;
+  MtxGuard lk(g_mtx);
+
+  return upload_threads > 0 ||
+         std::any_of(g_queue.begin(), g_queue.end(), [](const QItem &item) {
+           return !finished_state(item.state);
+         });
 }
 
 static int add_item(const std::string &label, const std::string &target,
@@ -692,11 +691,6 @@ bool install_pkg(const std::string &target, bool *already_queued,
 
   if (already_queued)
     *already_queued = false;
-
-  if (daemon_should_stop()) {
-    say("HEN is unloading");
-    return false;
-  }
 
   if (!valid_target(target)) {
     say("Expected an absolute .pkg path or an http(s) link");

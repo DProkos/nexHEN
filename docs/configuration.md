@@ -168,7 +168,7 @@ Whole numbers from 0 to 255; `background.a` is the background opacity from 0 to 
 | `cheats.source` | Cheat Source: `0` etaHEN, `1` GoldHEN, `2` TeeKay87, `3` shadPS4 | PS4 `1`, PS5 `0` |
 | `patches.source` | Patch Source: `0` illusionyy, `1` shadPS4, `2` NEO Enabler (PS5 only) | `0` |
 | `datetime.source` | Update Source: `0` Google, `1` Fake Date, `2` NTP Pool, `3` Cloudflare, `4` Alibaba | `0` |
-| `datetime.auto` | Update at Startup: `0` Off, `1` On | `0` |
+| `datetime.auto` | Update Automatically, at every load and after rest mode: `0` Off, `1` On | `0` |
 | `video.120hz` | 120Hz for Games, PS5 only: covers PS4 and PS5 games | `false` |
 | `memory.ps4_games` | Extra Memory for PS4 Games, PS5 only: gives a PS4 game all the extra direct memory the kernel allows, and more flexible memory, when it starts | `false` |
 | `power.skip_rest` | Turn Off Instead of Rest Mode | `false` |

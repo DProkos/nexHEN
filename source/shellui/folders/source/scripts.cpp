@@ -75,6 +75,7 @@ constexpr char kFoldersSync[] = "[nexHEN] folders sync ";
 constexpr char kFoldersSort[] = "[nexHEN] folders sort ";
 constexpr char kFoldersSpaces[] = "[nexHEN] folders spaces ";
 constexpr char kFoldersClose[] = "[nexHEN] folders close game";
+constexpr char kUnload[] = "[nexHEN] home unload";
 constexpr char kSearchPoll[] = "[nexHEN] folders search poll ";
 constexpr char kSearchOpen[] = "[nexHEN] folders search ";
 constexpr size_t kMaxReport = 600;
@@ -528,20 +529,15 @@ void console_log_detour(MonoString *message, int level, void *error,
     std::string text = Mono_to_String(message);
 
     if (!text.compare(0, sizeof(kLogTag) - 1, kLogTag)) {
-      if (text == "[nexHEN] nav action unload_hen confirmed") {
-        hen_log(INFO, "[Unload] Home dropdown confirmation accepted");
-        request_confirmed_hen_unload();
-        return;
-      }
-
-      if (text == "[nexHEN] nav options menu") {
-        request_hen_options();
-        return;
-      }
-
       if (text.starts_with(kFoldersClose)) {
         hen_log(INFO, "[Folders] The library asked to close the running app");
         ipc_send(EXIT_APP, {});
+        return;
+      }
+
+      if (text == kUnload) {
+        hen_log(INFO, "[RNPS] Unload was chosen on the home screen");
+        ipc_send(ACTION, {(int32_t)ACTION_UNLOAD});
         return;
       }
 
