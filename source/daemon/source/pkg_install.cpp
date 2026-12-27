@@ -16,6 +16,7 @@ along with this program; see the file COPYING. If not, see
 <http://www.gnu.org/licenses/>.
 */
 
+#include "config.h"
 #include "daemon.h"
 #include "errors.h"
 #include "globals.h"
@@ -35,6 +36,10 @@ along with this program; see the file COPYING. If not, see
 #include <poll.h>
 #include <pthread.h>
 #include <sys/mman.h>
+
+static std::string installer_path(const std::string &path) {
+  return path.starts_with("/data/") ? "/user" + path : path;
+}
 
 #ifdef __PROSPERO__
 
@@ -448,9 +453,9 @@ bool run_install(int id, const std::string &target, const std::string &label) {
       version_before = update_version(package_title);
   }
 
-  int irc = appinst_install(
-      remote_target(target) ? package_url(target) : target, label,
-      content_id);
+  int irc = appinst_install(remote_target(target) ? package_url(target)
+                                                  : installer_path(target),
+                            label, content_id);
 
   if (irc) {
     set_state(id, QState::Error,
@@ -684,6 +689,7 @@ bool run_install(int id, const std::string &target, const std::string &label) {
 
 constexpr uint32_t bgft_task_duplicate = 0x80990015;
 constexpr uint32_t bgft_task_missing = 0x80990019;
+constexpr uint32_t same_title_installed = 0x80990088;
 constexpr uint32_t bgft_task_queued = 0x80990086;
 constexpr int missing_polls = 3;
 
@@ -711,7 +717,7 @@ static std::string error_text(const char *operation, int code) {
 
   std::string result(out);
 
-  if ((uint32_t)code == 0x80990088)
+  if ((uint32_t)code == same_title_installed)
     result += " (conflicts with installed title)";
 
   if ((uint32_t)code == bgft_task_duplicate)
@@ -812,32 +818,54 @@ static bool init_backend(std::string &error) {
 static_assert(sizeof(BgftParam) == 104 && sizeof(BgftParamEx) == 112);
 static_assert(sizeof(BgftProgress) == 64);
 
-static bool update_slot(const std::string &content, uint32_t &slot,
-                        std::string &error) {
+template <typename T>
+static bool resolve_appinst(const char *name, T &fn, std::string &error) {
   static int module = -1;
   static bool initialized = false;
   if (module < 0)
     module = sceKernelLoadStartModule("/system/common/lib/libSceAppInstUtil.sprx",
                                       0, nullptr, 0, 0, 0);
   if (module < 0) {
-    error = error_text("Load update slot service", module);
+    error = error_text("Load application installer", module);
     return false;
   }
 
   int (*init)() = nullptr;
-  int (*get_slot)(const char *, unsigned *) = nullptr;
-  if (!resolve(module, "sceAppInstUtilGetPrimaryAppSlot", get_slot, error))
+  if (!resolve(module, name, fn, error))
     return false;
   if (!initialized) {
     if (!resolve(module, "sceAppInstUtilInitialize", init, error))
       return false;
     int rc = init();
     if (rc) {
-      error = error_text("Initialize update slot service", rc);
+      error = error_text("Initialize application installer", rc);
       return false;
     }
     initialized = true;
   }
+
+  return true;
+}
+
+static bool remove_installed(const std::string &path, std::string &error) {
+  int (*prepare)(const char *) = nullptr;
+  if (!resolve_appinst("sceAppInstUtilAppPrepareOverwritePkg", prepare, error))
+    return false;
+
+  int rc = prepare(path.c_str());
+  if (rc)
+    error = error_text("Remove installed copy", rc);
+  else
+    hen_log(INFO, "[PKG] Removed the installed copy to overwrite it with %s",
+            path.c_str());
+  return rc == 0;
+}
+
+static bool update_slot(const std::string &content, uint32_t &slot,
+                        std::string &error) {
+  int (*get_slot)(const char *, unsigned *) = nullptr;
+  if (!resolve_appinst("sceAppInstUtilGetPrimaryAppSlot", get_slot, error))
+    return false;
 
   std::string title = content.substr(7, 9);
   int rc = get_slot(title.c_str(), &slot);
@@ -900,8 +928,7 @@ static bool local_info(std::string &path, uint64_t &size, std::string &content, 
       return false;
     }
 
-  if (path.compare(0, 6, "/data/") == 0)
-    path = "/user" + path;
+  path = installer_path(path);
 
   uint32_t flags = 0;
   for (unsigned i = 0x78; i < 0x7c; ++i)
@@ -1005,6 +1032,19 @@ bool run_install(int id, const std::string &target, const std::string &label) {
         rc = backend.local(&params, &task);
       }
     }
+  }
+
+  if ((uint32_t)rc == same_title_installed && !remote_target(target) &&
+      config_enabled("pkg.overwrite")) {
+    if (!remove_installed(path, error))
+      return fail(error);
+
+    task = -1;
+    rc = backend.local(&params, &task);
+
+    if (rc)
+      return fail(
+          error_text("Installed copy removed, but register package", rc));
   }
 
   if (rc)

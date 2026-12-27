@@ -112,6 +112,7 @@ along with this program; see the file COPYING. If not, see
 #define SHELLUI_OPTION_AUTO_UPDATE (1ull << 42)
 #define SHELLUI_OPTION_SKIP_REST (1ull << 43)
 #define SHELLUI_OPTION_NO_REST (1ull << 44)
+#define SHELLUI_OPTION_PKG_OVERWRITE (1ull << 45)
 
 #ifdef __cplusplus
 
@@ -182,6 +183,7 @@ inline constexpr ShellUISetting shellui_settings[] = {
      "id_config_debug_auto_update"},
     {SHELLUI_OPTION_SKIP_REST, "power.skip_rest", "id_config_power_skip_rest"},
     {SHELLUI_OPTION_NO_REST, "debug.no_rest", "id_config_debug_no_rest"},
+    {SHELLUI_OPTION_PKG_OVERWRITE, "pkg.overwrite", "id_config_pkg_overwrite"},
 };
 
 inline constexpr unsigned SHELLUI_SETTING_COUNT =

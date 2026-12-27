@@ -164,6 +164,7 @@ Whole numbers from 0 to 255; `background.a` is the background opacity from 0 to 
 | `disc.close_player` | Close Disc Player on Load | `false` |
 | `disc.eject` | Eject Disc on Load | `false` |
 | `pkg.delete_after` | Not in the toolbox: delete packages after they install | `false` |
+| `pkg.overwrite` | Overwrite Installed Packages (PS4) | `false` |
 | `cheats.source` | Cheat Source: `0` etaHEN, `1` GoldHEN, `2` TeeKay87, `3` shadPS4 | PS4 `1`, PS5 `0` |
 | `patches.source` | Patch Source: `0` illusionyy, `1` shadPS4, `2` NEO Enabler (PS5 only) | `0` |
 | `datetime.source` | Update Source: `0` Google, `1` Fake Date, `2` NTP Pool, `3` Cloudflare, `4` Alibaba | `0` |

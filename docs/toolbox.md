@@ -33,6 +33,7 @@ The ★ nexHEN Toolbox lives in the system Settings and the quick menu. On PS4 t
 
 - **Package Installer**: every package found, grouped by where it is ([where nexHEN looks](configuration.md#where-nexhen-looks-for-files))
   - **Install All**: installs every package in that group
+  - **Overwrite Installed Packages** (PS4): installs over a game, update or add-on that is already installed. The installed copy is removed first, and the game is closed if it is running. Packages installed from a URL are not covered. The PS5 already does this by itself
   - Each package: press to install or queue it; its row updates while it installs and shows Queued, Installing with a progress bar, Paused, Installed or Install failed; press a finished one to install it again
   - A drive with more than 64 packages gets **Previous Page** and **Next Page** rows, so every package can be picked
   - The address to upload a package or add a link from a browser; uploads show their speed, and packages installed from a URL show their download speed, in the web page and the toolbox Package Queue

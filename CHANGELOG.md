@@ -113,6 +113,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - Fake-signed `.self` plugins that hold a program are loaded like plain ELF plugins.
 - Loading an ELF plugin into a PS5 game that is already running no longer fails or makes the game fault, depending on what the game had on its stack at that moment.
 
+#### Package installer fixes
+
+- Installing a package from a `/data` path works. The console's installer can't read that path, and if the title was already installed, it was removed before the install failed.
+
 #### Payload and service fixes
 
 - The FTP server and the RNPS dumper can decrypt system files on 14.40 and 14.42.
@@ -127,6 +131,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Payloads
 
 - Payloads can use the kernel call GoldHEN provides (syscall 11) once nexHEN is loaded, to read and write kernel memory. Before, payloads that needed it could not find the kernel and failed. ([#162](https://github.com/ItsJokerZz/nexHEN/issues/162))
+
+#### Package installer
+
+- **Overwrite Installed Packages**, in the **Package Installer**, installs a package over the copy that is already on the console instead of stopping with `SAME_APPLICATION_ALREADY_INSTALLED`. It is off by default.
 
 #### Toolbox fixes
 
