@@ -1034,8 +1034,13 @@ bool run_install(int id, const std::string &target, const std::string &label) {
     }
   }
 
-  if ((uint32_t)rc == same_title_installed && !remote_target(target) &&
-      config_enabled("pkg.overwrite")) {
+  if ((uint32_t)rc == same_title_installed && !remote_target(target)) {
+    if (!config_enabled("pkg.overwrite")) {
+      hen_log(INFO, "[PKG] %s", error_text("Register package", rc).c_str());
+      return fail("Already installed - turn on Overwrite Installed Packages "
+                  "to replace it");
+    }
+
     if (!remove_installed(path, error))
       return fail(error);
 

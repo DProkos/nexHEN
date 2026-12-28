@@ -52,6 +52,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - The GDB server no longer keeps a processor core busy after a connection to it closes. nexHEN's own check that the server is running was enough to start it. ([#180](https://github.com/ItsJokerZz/nexHEN/issues/180))
 - The shell server no longer leaves finished `sh` processes behind. ([#180](https://github.com/ItsJokerZz/nexHEN/issues/180))
 
+#### Package installer fixes
+
+- A package no longer says **Installed** after you delete its game, and **Install All** no longer skips it. nexHEN only remembered that it had installed the package and didn't check that the game was still there. ([#185](https://github.com/ItsJokerZz/nexHEN/issues/185))
+
 <br>
 
 ### PS5
@@ -142,7 +146,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Package installer
 
-- **Overwrite Installed Packages**, in the **Package Installer**, installs a package over the copy that is already on the console instead of stopping with `SAME_APPLICATION_ALREADY_INSTALLED`. It is off by default.
+- **Overwrite Installed Packages**, in the **Package Installer**, installs a package over the copy that is already on the console instead of stopping with `SAME_APPLICATION_ALREADY_INSTALLED`. It is off by default. While it is off, installing a package that is already installed says so and names this switch, instead of showing error `0x80990088`. ([#185](https://github.com/ItsJokerZz/nexHEN/issues/185))
 
 #### Toolbox fixes
 
