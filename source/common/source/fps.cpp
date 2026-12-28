@@ -844,7 +844,6 @@ bool fps_reading(int app, FpsReading &reading) {
   if (clock_gettime(CLOCK_MONOTONIC, &now))
     return false;
 
-  // Keep the flip counter current so fallback never spans a full FGNG session.
   float measured = sample_fps(app, now);
   char status[2048]{};
   FILE *file = app > 0 ? fopen(DATA_DIR "ps5-fg-ng/status.txt", "r") : nullptr;

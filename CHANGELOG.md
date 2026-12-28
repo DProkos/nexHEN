@@ -90,6 +90,7 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 #### Overlay fixes
 
+- While the FGNG frame generator is adding frames to a game, **FPS** shows the rate with those frames and a new **Native FPS** row shows the game's own rate. ([#154](https://github.com/ItsJokerZz/nexHEN/issues/154))
 - Checking whether a PS VR headset is in use no longer pauses the game or changes the protection of a system library.
 
 #### Toolbox

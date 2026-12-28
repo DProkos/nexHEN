@@ -8,8 +8,6 @@
 #include <string.h>
 #include <time.h>
 
-// FGNG 1.0 writes status.txt about every two seconds. It has no game PID
-// and can outlive the game, so require progress after each app change.
 class FgngStatus {
   static constexpr time_t kMaxAge = 5;
   int app = -1;

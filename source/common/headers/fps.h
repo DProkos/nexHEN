@@ -24,7 +24,7 @@ inline constexpr double kFpsCeiling = 245;
 
 struct FpsReading {
   float shown;
-  float native; // Zero when there is no separate game frame rate.
+  float native;
 };
 
 bool fps_reading(int app, FpsReading &reading);
