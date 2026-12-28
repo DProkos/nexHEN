@@ -1067,6 +1067,12 @@ std::string abi_spoof::path_for(const std::string &path,
     elf = found - image.data;
     abi = image.data[elf + EI_ABIVERSION];
     target = spoofed_abi(tid, abi);
+
+#ifdef __ORBIS__
+    if (target < 0)
+      return path;
+#endif
+
     data.assign((const char *)image.data, image.size);
   }
 
