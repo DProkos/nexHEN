@@ -28,7 +28,6 @@ along with this program; see the file COPYING. If not, see
 #include <time.h>
 
 namespace {
-constexpr double kFpsCeiling = 245;
 constexpr double kFpsMinInterval = 0.2;
 
 double frame_rate(uint64_t count, uint64_t before, double elapsed) {
@@ -678,6 +677,8 @@ void update_fps(unsigned options) {
 
 #ifdef __PROSPERO__
 
+#include "fgng.h"
+
 namespace {
 constexpr unsigned long kDceGetFlipStatus = 0x80308217UL;
 constexpr uint64_t kDceFlipSelector = 0x10000000AULL;
@@ -764,7 +765,8 @@ bool read_flip_count(uint64_t *out_words, size_t word_count) {
   return true;
 }
 
-float sample_fps() {
+float sample_fps(int app, const timespec &now) {
+  static int last_app = -1;
   static uint64_t last[kDceWordCount] = {};
   static timespec last_time = {};
   static float measured = 0.0f;
@@ -773,14 +775,22 @@ float sample_fps() {
 
   uint64_t words[kDceWordCount] = {};
 
-  if (!read_flip_count(words, kDceWordCount)) {
+  if (app != last_app) {
+    if (app > 0)
+      hen_log(INFO, "[FPS] Sampling the flip counter for game pid %d", app);
+
+    last_app = app;
     last_time = {};
-    return 0.0f;
+    measured = 0.0f;
+    locked = SIZE_MAX;
+    searched = 0;
   }
 
-  timespec now{};
-
-  clock_gettime(CLOCK_MONOTONIC, &now);
+  if (app <= 0 || !read_flip_count(words, kDceWordCount)) {
+    last_time = {};
+    measured = 0.0f;
+    return 0.0f;
+  }
 
   if (last_time.tv_sec == 0) {
     memcpy(last, words, sizeof(words));
@@ -817,8 +827,7 @@ float sample_fps() {
   if (locked != SIZE_MAX) {
     double rate = frame_rate(words[locked], last[locked], elapsed);
 
-    if (rate >= 0.0 && rate <= kFpsCeiling)
-      measured = (float)rate;
+    measured = rate >= 0.0 && rate <= kFpsCeiling ? (float)rate : 0.0f;
   }
 
   memcpy(last, words, sizeof(words));
@@ -828,29 +837,29 @@ float sample_fps() {
 }
 }
 
-bool fps_reading(int app, float &fps) {
-  static int last_app = -1;
+bool fps_reading(int app, FpsReading &reading) {
+  static FgngStatus fgng;
+  timespec now{};
 
-  if (app != last_app) {
-    uint64_t discard = 0;
-
-    if (app > 0)
-      hen_log(INFO, "[FPS] Sampling the flip counter for game pid %d", app);
-
-    last_app = app;
-    read_flip_count(&discard, 1);
-
+  if (clock_gettime(CLOCK_MONOTONIC, &now))
     return false;
+
+  // Keep the flip counter current so fallback never spans a full FGNG session.
+  float measured = sample_fps(app, now);
+  char status[2048]{};
+  FILE *file = app > 0 ? fopen(DATA_DIR "ps5-fg-ng/status.txt", "r") : nullptr;
+
+  if (file) {
+    fread(status, 1, sizeof(status) - 1, file);
+    fclose(file);
   }
 
-  float measured = sample_fps();
+  reading = fgng.sample(app, now.tv_sec, status);
 
-  if (measured == 0.0f)
-    return false;
+  if (!reading.shown)
+    reading.shown = measured;
 
-  fps = measured;
-
-  return true;
+  return reading.shown > 0;
 }
 
 #endif

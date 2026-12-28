@@ -81,7 +81,7 @@ A switch for each service in the [service list](features.md#services); each one 
 | Text Size | Small, Medium or Large |
 | Display Order | Which stats come first; reorder with L1 and R1 |
 | Colors | Label Red / Green / Blue, Value Red / Green / Blue, Background Red / Green / Blue and Background Opacity |
-| FPS | Frame rate of the running game |
+| FPS | Frame rate of the running game. On PS5, while FGNG reports added frames, **FPS** includes them and **Native FPS** shows the game's own rate. |
 | Frame Time | How long each frame takes, in milliseconds |
 | Lowest FPS, Average FPS | Lowest and average frame rate since the game opened |
 | Play Time | How long the running game has been open |

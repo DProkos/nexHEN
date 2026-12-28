@@ -132,7 +132,7 @@ bool fps_headset(int app) {
 }
 }
 
-bool fps_reading(int app, float &fps) {
+bool fps_reading(int app, FpsReading &reading) {
   uint32_t sequence = __atomic_load_n(&api->fps_sequence, __ATOMIC_ACQUIRE);
   int sampled_app = api->fps_app;
   uint32_t centihz = api->fps_centihz;
@@ -148,7 +148,7 @@ bool fps_reading(int app, float &fps) {
       centihz > kFpsCeilingCentihz)
     return false;
 
-  fps = (float)centihz / 100.0f;
+  reading = {(float)centihz / 100.0f, 0.0f};
 
   return true;
 }
