@@ -20,7 +20,14 @@ along with this program; see the file COPYING. If not, see
 
 #include <sys/types.h>
 
-bool fps_reading(int app, float &fps);
+inline constexpr double kFpsCeiling = 245;
+
+struct FpsReading {
+  float shown;
+  float native; // Zero when there is no separate game frame rate.
+};
+
+bool fps_reading(int app, FpsReading &reading);
 
 bool headset_loaded(pid_t pid);
 bool headset_open(pid_t pid);
