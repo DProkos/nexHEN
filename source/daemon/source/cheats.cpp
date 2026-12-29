@@ -756,129 +756,10 @@ static uintptr_t target_base = 0;
 
 #ifdef __PROSPERO__
 
-struct proc_vm_map_entry {
-  uintptr_t start;
-  uintptr_t end;
-  uintptr_t size;
-  uintptr_t offset;
-  uint32_t prot;
-  char name[32];
-};
-
-struct proc_vm_maps {
-  std::vector<proc_vm_map_entry> entries;
-};
-
-static proc_vm_maps vm_maps(pid_t pid) {
-  uintptr_t proc = 0;
-
-  kernel_copyout(KERNEL_ADDRESS_ALLPROC, &proc, sizeof(proc));
-
-  if (!proc)
-    return {};
-
-  while (proc) {
-    int cur_pid = 0;
-
-    kernel_copyout(proc + KERNEL_OFFSET_PROC_P_PID, &cur_pid, sizeof(cur_pid));
-
-    if (cur_pid == pid)
-      break;
-
-    uintptr_t next_proc = 0;
-
-    kernel_copyout(proc, &next_proc, sizeof(next_proc));
-    proc = next_proc;
-  }
-
-  if (!proc) {
-    hen_log(WARN, "[Cheats] PID %d is not in the kernel process list",
-            (int)pid);
-    return {};
-  }
-
-  uintptr_t vmspace = 0;
-
-  kernel_copyout(proc + PROC_VMSPACE_OFFSET, &vmspace, sizeof(vmspace));
-
-  if (!vmspace)
-    return {};
-
-  uintptr_t entry = 0;
-
-  kernel_copyout(vmspace + VMSPACE_ROOT_ENTRY, &entry, sizeof(entry));
-
-  uint32_t num_entries = 0;
-
-  kernel_copyout(vmspace + VMSPACE_NUM_ENTRIES, &num_entries,
-                 sizeof(num_entries));
-
-  if (!num_entries || !entry)
-    return {};
-
-  proc_vm_maps maps;
-
-  maps.entries.reserve(num_entries);
-
-  for (uint32_t i = 0; i < num_entries && entry; i++) {
-    proc_vm_map_entry map_entry{};
-
-    kernel_copyout(entry + VMSPACE_ENTRY_START, &map_entry.start,
-                   sizeof(map_entry.start));
-    kernel_copyout(entry + VMSPACE_ENTRY_END, &map_entry.end,
-                   sizeof(map_entry.end));
-    kernel_copyout(entry + VMSPACE_ENTRY_OFFSET, &map_entry.offset,
-                   sizeof(map_entry.offset));
-
-    map_entry.size = map_entry.end - map_entry.start;
-
-    uint16_t prot = 0;
-
-    kernel_copyout(entry + VMSPACE_ENTRY_PROT, &prot, sizeof(prot));
-    map_entry.prot = prot & VMSPACE_PROT_MASK;
-
-    char namebuf[32] = {0};
-
-    kernel_copyout(entry + VMSPACE_ENTRY_NAME, namebuf, sizeof(namebuf));
-
-    bool valid = false;
-
-    for (int j = 0; j < 32 && namebuf[j] != '\0'; j++) {
-      if (namebuf[j] >= 32 && namebuf[j] <= 126) {
-        valid = true;
-        break;
-      }
-    }
-
-    if (valid) {
-      std::strncpy(map_entry.name, namebuf, sizeof(map_entry.name) - 1);
-    } else {
-      snprintf(map_entry.name, sizeof(map_entry.name), "(NoName)%u", i);
-    }
-
-    maps.entries.push_back(map_entry);
-
-    uintptr_t next_entry = 0;
-
-    kernel_copyout(entry + 0x08, &next_entry, sizeof(next_entry));
-
-    if (next_entry == 0 || next_entry == entry)
-      break;
-
-    entry = next_entry;
-  }
-
-  return maps;
-}
-
-static proc_vm_maps target_maps;
-
 static bool in_code(uintptr_t addr) {
-  for (const auto &entry : target_maps.entries)
-    if (addr >= entry.start && addr < entry.end)
-      return entry.prot & PROT_EXEC;
+  const int protection = kernel_get_vmem_protection(target_pid, addr, 1);
 
-  return false;
+  return protection > 0 && protection & PROT_EXEC;
 }
 
 #endif
@@ -910,28 +791,12 @@ static bool refresh_target(const std::string &tid) {
 
   target_pid = running.tid == tid ? running.process_id : -1;
 
-#ifdef __PROSPERO__
-  target_maps.entries.clear();
-#endif
-
   if (target_pid <= 0)
     return false;
 
-#ifdef __PROSPERO__
-  target_maps = vm_maps(target_pid);
-
-  for (const auto &entry : target_maps.entries)
-    if (strstr(entry.name, PS2_MARKER)) {
-      target_ps2 = true;
-      break;
-    }
-#endif
-
-#ifdef __ORBIS__
   uint32_t marker = 0;
 
   target_ps2 = kernel_dynlib_handle(target_pid, PS2_MARKER, &marker) == 0;
-#endif
 
   target_tid = tid;
   target_base = dynlib_base("");
@@ -946,25 +811,7 @@ static uintptr_t module_base(const std::string &module) {
   if (uintptr_t base = dynlib_base(module))
     return base;
 
-#ifdef __PROSPERO__
-  for (const auto &entry : target_maps.entries) {
-    if (!(entry.prot & PROT_EXEC))
-      continue;
-
-    if (module.empty() || strstr(entry.name, module.c_str()))
-      return entry.start;
-  }
-
-  for (const auto &entry : target_maps.entries)
-    if ((entry.prot & PROT_EXEC) && strstr(entry.name, "executable"))
-      return entry.start;
-
-  return target_maps.entries.empty() ? 0 : target_maps.entries.front().start;
-#endif
-
-#ifdef __ORBIS__
   return target_base;
-#endif
 }
 
 patch_result write_patch(pid_t pid, uintptr_t addr,
@@ -994,8 +841,11 @@ static bool make_code_cave(pid_t pid, uintptr_t addr, size_t size) {
   size_t span = (size + CHEAT_PAGE_SIZE - 1) & ~(size_t)(CHEAT_PAGE_SIZE - 1);
 
 #ifdef __PROSPERO__
-  for (const auto &entry : vm_maps(pid).entries)
-    if (page < entry.end && page + span > entry.start)
+  if (!kernel_get_vmem_entry(pid, target_base))
+    return false;
+
+  for (uintptr_t at = page; at < page + span; at += CHEAT_PAGE_SIZE)
+    if (kernel_get_vmem_entry(pid, at))
       return false;
 
   const game_hold hold(pid);

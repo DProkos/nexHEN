@@ -719,7 +719,7 @@ static bool handle_uri_boot_common(MonoString *uri) {
 }
 
 const char *debug_settings_boot_uri() {
-  if (post_11xx)
+  if (split_debug_settings)
     return "pssettings:play?function=debug_settings_old";
 
   return "pssettings:play?mode=settings&function=debug_settings";

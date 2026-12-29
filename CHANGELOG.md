@@ -47,6 +47,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - **Fan Target** now says why when the console doesn't take the new target, instead of quietly going back to the old one. ([#150](https://github.com/ItsJokerZz/nexHEN/issues/150))
 - The log says which setting was changed, not only its new value. ([#147](https://github.com/ItsJokerZz/nexHEN/issues/147))
 
+#### Plugin fixes
+
+- When a plugin can't be loaded, the log gives the reason for the failed load. It used to give the text for a failed unload instead.
+
 #### Service fixes
 
 - The GDB server no longer keeps a processor core busy after a connection to it closes. nexHEN's own check that the server is running was enough to start it. ([#180](https://github.com/ItsJokerZz/nexHEN/issues/180))
@@ -63,6 +67,8 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 #### Firmware support
 
 - Updated the bundled [kstuff-ng](https://github.com/EchoStretch/kstuff-ng) to v1.06. It now comes as two files, one for 13.60 and below and one for 14.00 to 14.42. nexHEN has both and starts the right one for your firmware, so 14.xx no longer needs its own kstuff loaded first. A `kstuff.elf` in `/data/nexHEN/assets/services` is still used instead when there is one.
+- nexHEN no longer keeps its own list of firmware versions, addresses or memory layouts for the PS5. It looks up what it needs on the console it runs on, so a new firmware should work once the payload SDK, the services and kstuff support it. This covers extra memory, 120Hz, plugins, cheats, payloads, installing packages, decrypting system files, and the toolbox's Debug Settings entry.
+- A firmware nexHEN doesn't know is no longer refused before kstuff-ng is tried. kstuff-ng checks the firmware itself and says so when it isn't supported.
 
 #### Cheats & Patches fixes
 
@@ -141,9 +147,18 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 ### PS4
 
+#### Firmware support
+
+- 11.02 to 14.05 now get the same kernel patches as 11.00. They were missing 24 of them, including the ones that let a plugin make a game's code writable, so plugins such as CoD-x could be refused on those firmwares.
+
 #### Payloads
 
 - Payloads can use the kernel call GoldHEN provides (syscall 11) once nexHEN is loaded, to read and write kernel memory. Before, payloads that needed it could not find the kernel and failed. ([#162](https://github.com/ItsJokerZz/nexHEN/issues/162))
+
+#### Payload fixes
+
+- `payload.bin` no longer gets stuck after it hands over to the ELF loader. nexHEN could then stay unloaded until the browser was closed and opened again. ([#169](https://github.com/ItsJokerZz/nexHEN/issues/169))
+- Payloads that keep code and data in the same page of memory, such as OneFamily, no longer crash when they start. ([#63](https://github.com/ItsJokerZz/nexHEN/issues/63))
 
 #### Package installer
 

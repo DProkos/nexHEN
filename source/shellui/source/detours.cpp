@@ -220,7 +220,12 @@ bool detour_mono_methods() {
       number_setting(SHELLUI_NUMBER_SHORTCUT_CHEATS))
     install_share_hooks();
 
-  const char *assembly_class = pre_4xx ? "Assembly" : RuntimeAssembly_dec;
+  const char *assembly_class =
+      get_address_of_method(mscorelib_image, sys_reflection_dec,
+                            RuntimeAssembly_dec, GetManifestResourceStream_dec,
+                            1)
+          ? RuntimeAssembly_dec
+          : "Assembly";
 
   if (!detour_mono_method(mscorelib_image, sys_reflection_dec, assembly_class,
                           GetManifestResourceStream_dec, 1,
@@ -319,7 +324,7 @@ bool detour_mono_methods() {
     }
   }
 
-  if (post_11xx) {
+  if (split_debug_settings) {
     MonoImage *newtonsoft_img =
         get_dll_image("Newtonsoft.Json.PlayStation.dll");
 

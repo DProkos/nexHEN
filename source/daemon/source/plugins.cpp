@@ -352,7 +352,7 @@ void log_plugin_call(const char *action, const std::string &path, pid_t pid,
   hen_log(call.done ? PASS : FAIL, "[Plugins] %s %s in PID %d: %s, %s%s%s",
           action, path.c_str(), pid, call.done ? "done" : "failed",
           detail.c_str(), call.failure == PluginFailure::None ? "" : ", ",
-          plugin_error(call.failure, !strcmp(action, "load")));
+          plugin_error(call.failure, strcmp(action, "unload")));
 }
 
 namespace plugin_detail {
@@ -1487,29 +1487,6 @@ std::string list_plugins() {
   return printer.CStr();
 }
 
-static std::vector<int32_t> kernel_thread_ids(pid_t pid) {
-  std::vector<int32_t> tids;
-  uint64_t proc = pid > 0 ? kernel_get_proc(pid) : 0;
-  uint64_t thread = 0;
-
-  if (!proc || kernel_copyout(proc + 0x10, &thread, sizeof(thread)))
-    return tids;
-
-  while (thread && tids.size() < 4096) {
-    int32_t tid = 0;
-
-    if (kernel_copyout(thread + KERNEL_OFFSET_THREAD_TD_TID, &tid,
-                       sizeof(tid)) ||
-        tid <= 0 || std::find(tids.begin(), tids.end(), tid) != tids.end() ||
-        kernel_copyout(thread + 0x10, &thread, sizeof(thread)))
-      break;
-
-    tids.push_back(tid);
-  }
-
-  return tids;
-}
-
 static std::string full_process_name(const process_info &process) {
   struct cached {
     pid_t pid;
@@ -1536,7 +1513,7 @@ static std::string full_process_name(const process_info &process) {
 
   std::string full = process.name;
   const std::vector<int32_t> tids = sceKernelGetThreadName
-                                        ? kernel_thread_ids(process.process_id)
+                                        ? thread_ids(process.process_id)
                                         : std::vector<int32_t>();
 
   for (size_t n = 0; n < tids.size() && n < 6; n++) {

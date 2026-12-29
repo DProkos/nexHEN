@@ -1112,24 +1112,18 @@ static constexpr intptr_t READ_SYSCALL_RETURN = 12;
 
 static void move_waiting_reader(pid_t pid, intptr_t read_address,
                                 intptr_t page, int32_t fd) {
-  uint64_t thread = 0;
-  const uint64_t proc = kernel_get_proc(pid);
+  const std::vector<int32_t> tids = thread_ids(pid);
   int moved = 0;
 
-  if (!proc || kernel_copyout(proc + 0x10, &thread, sizeof(thread))) {
+  if (tids.empty()) {
     hen_log(WARN, "[Notify] The thread list of pid %d is unreadable", (int)pid);
     return;
   }
 
-  for (int count = 0; thread && count < 1024; ++count) {
-    int32_t tid = 0;
+  for (const int32_t tid : tids) {
     struct reg regs;
 
-    if (kernel_copyout(thread + KERNEL_OFFSET_THREAD_TD_TID, &tid,
-                       sizeof(tid)))
-      return;
-
-    if (tid > 0 && !pt_getregs(tid, &regs) && (int32_t)regs.r_rdi == fd) {
+    if (!pt_getregs(tid, &regs) && (int32_t)regs.r_rdi == fd) {
       if (regs.r_rip != read_address + READ_SYSCALL &&
           regs.r_rip != read_address + READ_SYSCALL_RETURN) {
         hen_log(INFO, "[Notify] Thread %d uses fd %d at rip 0x%lX, read+%ld",
@@ -1150,9 +1144,6 @@ static void move_waiting_reader(pid_t pid, intptr_t read_address,
         }
       }
     }
-
-    if (kernel_copyout(thread + 0x10, &thread, sizeof(thread)))
-      break;
   }
 
   if (!moved)

@@ -84,8 +84,7 @@ shellui_entry(void *argument) {
 
 #ifdef __PROSPERO__
 
-bool pre_4xx = false;
-bool post_11xx = false;
+bool split_debug_settings = false;
 bool log_regmgr_keys = false;
 std::atomic<bool> show_title_ids{false};
 std::atomic<bool> hide_psn_tiles{false};
@@ -147,12 +146,9 @@ int main() {
     hen_log(ERROR, "[ShellUI] sceKernelGetProsperoSystemSwVersion failed: %s",
             sce_error(result).c_str());
 
-  pre_4xx = (sw.version < 0x4000042);
-  post_11xx = (sw.version >= 0x11000000);
-  hen_log(INFO, "[ShellUI] Firmware 0x%08x: %s paths, HV bypass %s", sw.version,
-          pre_4xx     ? "pre-4.xx"
-          : post_11xx ? "11.xx+"
-                      : "4.xx-10.xx",
+  split_debug_settings = settings_app_has("debug_settings_old");
+  hen_log(INFO, "[ShellUI] Firmware 0x%08x: %s Debug Settings, HV bypass %s",
+          sw.version, split_debug_settings ? "separate" : "single",
           has_hv_bypass ? "yes" : "no");
 
   log_regmgr_keys = config_enabled("debug.log_regmgr");

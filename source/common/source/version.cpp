@@ -20,8 +20,8 @@ along with this program; see the file COPYING. If not, see
 
 #define VERSION_NAME "v2.00"
 
-#define PS4_BUILD "34"
-#define PS5_BUILD "58"
+#define PS4_BUILD "37"
+#define PS5_BUILD "64"
 
 const char version_name[] = VERSION_NAME;
 

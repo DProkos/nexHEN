@@ -34,7 +34,13 @@ constexpr uint64_t kSafeExtra = 3ULL << 30;
 constexpr uint64_t kGuessBase = 5888ULL << 20;
 constexpr uint64_t kPage = 0x1000;
 constexpr uint64_t kDataSpanMax = 0x10000000;
-constexpr unsigned kBlockWords = 40;
+constexpr unsigned kFrontWords = 4;
+constexpr unsigned kRefsAt = 28;
+constexpr unsigned kBlockWords = kRefsAt + 3;
+constexpr unsigned kRecordWords = 48;
+constexpr unsigned kRecordGap = 8;
+constexpr uint64_t kRecordReach = 0x10000;
+constexpr uint64_t kReadyMark = 0x4400000;
 constexpr unsigned kRefsMax = 16;
 constexpr uint64_t kDmapSpan = 0x1000000000ULL;
 constexpr uint64_t kHeapStart = 0xffffff8000000000ULL;
@@ -69,25 +75,41 @@ struct extended_block {
   uint64_t refs;
 };
 
-struct app_layout {
-  uint32_t pointer, backing, area, used, limit, flexible, type, ready;
-};
-
 struct app_budget {
   uint64_t record, area, room, used, flexible, flexible_field;
-  uint32_t type;
-  bool ready;
+  bool ps4;
+};
+
+struct app_slot {
+  uint64_t backing, pointer;
+  unsigned ready;
 };
 
 std::map<std::string, uint64_t> stock_areas;
 std::atomic<bool> memory_pending{false}, flexible_busy{false};
 uint64_t raised_size = 0;
 
-bool read_kernel_page(uint64_t va, uint8_t *page) {
-  unsigned long pa = 0, len = 0;
+size_t read_kernel(uint64_t va, void *out, size_t size) {
+  size_t done = 0;
 
-  return !kernel_proc_getpaddr(0, va, &pa, &len) && pa &&
-         !kernel_copyout(KERNEL_ADDRESS_DMAP_BASE + pa, page, kPage);
+  while (done < size) {
+    unsigned long pa = 0, len = 0;
+    const size_t part =
+        std::min<size_t>(size - done, kPage - ((va + done) & (kPage - 1)));
+
+    if (kernel_proc_getpaddr(0, va + done, &pa, &len) || !pa ||
+        kernel_copyout(KERNEL_ADDRESS_DMAP_BASE + pa, (uint8_t *)out + done,
+                       part))
+      break;
+
+    done += part;
+  }
+
+  return done;
+}
+
+bool read_kernel_page(uint64_t va, uint8_t *page) {
+  return read_kernel(va, page, kPage) == kPage;
 }
 
 uint64_t kernel_data_end() {
@@ -106,107 +128,74 @@ uint64_t kernel_data_end() {
   return va & ~(kPage - 1);
 }
 
-unsigned refs_offset() {
-  const uint32_t version = kernel_get_fw_version() >> 16;
-
-  return version < 0x300   ? 0x18
-         : version < 0x700 ? 0x28
-         : version < 0x900 ? 0x40
-                           : 0x58;
+bool heap_pointer(uint64_t value) {
+  return value >= kHeapStart && value < kHeapEnd;
 }
 
-app_layout record_layout() {
-  const uint32_t version = kernel_get_fw_version() >> 16;
-
-  if (version < 0x105)
-    return {0x60c0, 0x28, 0x30, 0x38, 0x70, 0x98, 0xd0, 0x48};
-
-  if (version < 0x200)
-    return {0x60c0, 0x28, 0x38, 0x40, 0x78, 0xa0, 0xd8, 0x50};
-
-  if (version < 0x300)
-    return {0x60c0, 0x28, 0x38, 0x40, 0x80, 0xa8, 0xe0, 0x50};
-
-  if (version < 0x700)
-    return {0x60d8, 0x28, 0x38, 0x40, 0x80, 0xa8, 0xe0, 0x50};
-
-  if (version < 0x800)
-    return {0x60d8, 0x28, 0x38, 0x40, 0x80, 0xb0, 0xf0, 0x50};
-
-  if (version < 0x900)
-    return {0x60d8, 0x28, 0x38, 0x40, 0x80, 0xb0, 0xf8, 0x50};
-
-  if (version < 0x1400)
-    return {0x60d8, 0x28, 0x38, 0x40, 0x80, 0xb0, 0x118, 0x50};
-
-  return {0x60a8, 0x08, 0x38, 0x40, 0x80, 0xb0, 0x118, 0x50};
+bool direct_pointer(uint64_t value) {
+  return value >= KERNEL_ADDRESS_DMAP_BASE &&
+         value < KERNEL_ADDRESS_DMAP_BASE + kDmapSpan;
 }
 
-bool block_shape(const uint64_t *q, unsigned at, bool &anchored) {
-  const uint64_t size = q[0];
-  const uint64_t dmap = KERNEL_ADDRESS_DMAP_BASE;
+bool memory_size(uint64_t value) {
+  return value >= kTotalMin && value <= kTotalMax && !(value & kAligned);
+}
 
-  if (size && ((size & kAligned) || size > kTotalMax))
-    return false;
+unsigned size_index(const uint64_t *q) {
+  unsigned heap = 0;
 
-  if (q[at] >= kRefsMax || (q[at + 1] & kAligned) || q[at + 1] < kTotalMin ||
-      q[at + 1] > kTotalMax || (q[at + 2] & kAligned) ||
-      q[at + 2] > q[at + 1] + size)
-    return false;
+  if (q[kRefsAt] >= kRefsMax || !memory_size(q[kRefsAt + 1]) ||
+      (q[kRefsAt + 2] & kAligned))
+    return 0;
 
-  anchored = false;
+  for (unsigned at = kRefsAt - 1; at >= kFrontWords; --at) {
+    if (heap_pointer(q[at]) && direct_pointer(q[at + 1]))
+      heap = at;
 
-  for (unsigned heap = 1; !anchored && heap + 3 < at; ++heap) {
-    if (q[heap] < kHeapStart || q[heap] >= kHeapEnd)
+    if (!heap || (q[at] & kAligned) || q[at] > kTotalMax)
       continue;
 
-    unsigned run = heap + 1;
+    const unsigned last = direct_pointer(q[at - 1]) ? at - 1 : at - 2;
 
-    while (run < at && q[run] >= dmap && q[run] < dmap + kDmapSpan)
-      ++run;
-
-    anchored = run >= heap + 4;
+    if (direct_pointer(q[last]) && direct_pointer(q[last - 1]) &&
+        direct_pointer(q[last - 2]))
+      return q[kRefsAt + 2] <= q[kRefsAt + 1] + q[at] ? at : 0;
   }
 
-  return true;
+  return 0;
+}
+
+extended_block block_from(uint64_t window, unsigned at) {
+  return {window + at * 8, window + kRefsAt * 8};
 }
 
 void save_extended_block(const extended_block &block) {
-  char text[48];
-  const int length =
-      snprintf(text, sizeof(text), "%#x %#lx\n",
-               (unsigned)kernel_get_fw_version(),
-               (unsigned long)(block.size - KERNEL_ADDRESS_DATA_BASE));
+  char text[64];
+  const int length = snprintf(
+      text, sizeof(text), "%#x %#lx %#lx\n", (unsigned)kernel_get_fw_version(),
+      (unsigned long)(block.size - KERNEL_ADDRESS_DATA_BASE),
+      (unsigned long)(block.refs - block.size));
 
   write_asset(EXTENDED_MEMORY_FILE, reinterpret_cast<uint8_t *>(text), length);
 }
 
 bool saved_extended_block(extended_block &found) {
-  static uint8_t pages[2 * kPage];
-  const unsigned at = refs_offset() / 8;
   unsigned firmware = 0;
-  unsigned long offset = 0;
+  unsigned long offset = 0, distance = 0;
   uint64_t q[kBlockWords];
-  bool anchored = false;
 
-  if (sscanf(read_text_file(EXTENDED_MEMORY_FILE).c_str(), "%x %lx", &firmware,
-             &offset) != 2 ||
+  if (sscanf(read_text_file(EXTENDED_MEMORY_FILE).c_str(), "%x %lx %lx",
+             &firmware, &offset, &distance) != 3 ||
       firmware != (unsigned)kernel_get_fw_version() || (offset & 7) ||
-      offset >= kDataSpanMax)
+      offset >= kDataSpanMax || (distance & 7) || distance >= sizeof(q))
     return false;
 
-  const uint64_t va = KERNEL_ADDRESS_DATA_BASE + offset;
-  const uint64_t page = va & ~(kPage - 1);
-  const uint64_t start = va - page;
+  const uint64_t window =
+      KERNEL_ADDRESS_DATA_BASE + offset + distance - kRefsAt * 8;
+  const unsigned at =
+      read_kernel(window, q, sizeof(q)) == sizeof(q) ? size_index(q) : 0;
 
-  if (!read_kernel_page(page, pages) ||
-      (start + sizeof(q) > kPage &&
-       !read_kernel_page(page + kPage, pages + kPage)))
-    return false;
-
-  memcpy(q, pages + start, sizeof(q));
-
-  if (!block_shape(q, at, anchored) || !anchored) {
+  if (!at || (kRefsAt - at) * 8 != distance) {
     hen_log(WARN,
             "[Memory] The extended memory size is not at the saved data+%#lx, "
             "searching for it",
@@ -214,11 +203,11 @@ bool saved_extended_block(extended_block &found) {
     return false;
   }
 
-  found = {va, va + at * 8};
+  found = block_from(window, at);
   hen_log(INFO,
           "[Memory] Extended memory size is at the saved data+%#lx "
-          "(references at +%#x)",
-          offset, at * 8);
+          "(references at +%#lx)",
+          offset, distance);
   return true;
 }
 
@@ -227,10 +216,8 @@ bool find_extended_block(extended_block &found) {
   const uint64_t end = kernel_data_end();
   const uint64_t data = KERNEL_ADDRESS_DATA_BASE;
   static uint8_t pages[2 * kPage];
-  const unsigned at = refs_offset() / 8;
-  extended_block loose{};
   bool above = false;
-  int matches = 0, loose_matches = 0, read = 0, skipped = 0;
+  int matches = 0, read = 0, skipped = 0;
 
   hen_log(DEBUG, "[Memory] Searching kernel data+0 to data+%#lx", end - data);
 
@@ -242,24 +229,21 @@ bool find_extended_block(extended_block &found) {
 
     for (unsigned offset = 0; mapped && offset < limit; offset += 8) {
       uint64_t q[kBlockWords];
-      bool anchored = false;
 
       memcpy(q, pages + offset, sizeof(q));
 
-      if (!block_shape(q, at, anchored))
+      const unsigned at = size_index(q);
+
+      if (!at)
         continue;
 
-      if (anchored)
-        hen_log(DEBUG, "[Memory] Candidate at data+%#lx, references at +%#x",
-                va + offset - data, at * 8);
+      const extended_block block = block_from(va + offset, at);
 
-      const extended_block block{va + offset, va + offset + at * 8};
+      hen_log(DEBUG, "[Memory] Candidate at data+%#lx, references at +%#lx",
+              block.size - data, block.refs - block.size);
 
-      if (anchored && !matches++)
+      if (!matches++)
         found = block;
-
-      if (!loose_matches++)
-        loose = block;
     }
 
     memcpy(pages + kPage, pages, kPage);
@@ -269,18 +253,11 @@ bool find_extended_block(extended_block &found) {
   hen_log(DEBUG, "[Memory] Read %d page(s), skipped %d unmapped, in %lld ms",
           read, skipped, (long long)(uptime_ms() - started));
 
-  const bool certain = matches == 1;
-
-  if (!matches && loose_matches == 1) {
-    matches = 1;
-    found = loose;
-  }
-
   if (matches != 1) {
     hen_log(WARN,
             "[Memory] Kernel data ends at data+%#lx; found %d places that "
             "look like the extended memory size, so it is left alone",
-            end - data, matches ? matches : loose_matches);
+            end - data, matches);
     return false;
   }
 
@@ -289,9 +266,7 @@ bool find_extended_block(extended_block &found) {
           "+%#lx), found in %lld ms",
           found.size - data, found.refs - found.size,
           (long long)(uptime_ms() - started));
-
-  if (certain)
-    save_extended_block(found);
+  save_extended_block(found);
 
   return true;
 }
@@ -413,40 +388,131 @@ std::string size_text(uint64_t bytes) {
   return text;
 }
 
-bool read_app_budget(const extended_block &block, app_budget &budget) {
-  const app_layout layout = record_layout();
-  const uint64_t pointer = block.size - layout.pointer;
-  uint64_t backing = 0, fields[0x120 / 8];
+bool ps4_type(uint64_t value) {
+  const uint32_t type = (uint32_t)value;
+
+  return !heap_pointer(value) && !direct_pointer(value) && type < 0x100000 &&
+         ((type & 0xffff) == 0xf000 || type == 0xf100);
+}
+
+bool parse_record(uint64_t record, uint64_t backing, unsigned ready,
+                  app_budget &budget) {
+  uint64_t q[kRecordWords] = {};
+  unsigned limit = 0;
 
   budget = {};
 
-  if (kernel_copyout(pointer, &budget.record, sizeof(budget.record)) ||
-      kernel_copyout(pointer - layout.backing, &backing, sizeof(backing)) ||
-      ((budget.record < kHeapStart || budget.record >= kHeapEnd) &&
-       (budget.record < KERNEL_ADDRESS_DMAP_BASE ||
-        budget.record >= KERNEL_ADDRESS_DMAP_BASE + kDmapSpan)) ||
-      (budget.record & 7) ||
-      kernel_copyout(budget.record, fields, sizeof(fields)))
+  if ((!heap_pointer(record) && !direct_pointer(record)) || (record & 7) ||
+      read_kernel(record, q, sizeof(q)) <= (ready + 3) * 8 || !q[ready] ||
+      (q[ready - 3] & kFlexibleAligned) || q[ready - 3] > kTotalMax)
     return false;
 
-  const uint64_t limit = fields[layout.limit / 8];
+  for (unsigned at = ready + 2; at + 1 < kRecordWords; ++at)
+    if (memory_size(q[at - 1]) && memory_size(q[at]) && q[at] >= backing &&
+        q[at] <= q[at - 1] && q[at + 1] == backing) {
+      if (limit)
+        return false;
 
-  if (backing < kTotalMin || (backing & kAligned) || (limit & kAligned) ||
-      limit > kTotalMax || limit < backing)
+      limit = at;
+    }
+
+  if (!limit)
     return false;
 
-  budget.area = fields[layout.area / 8];
-  budget.room = limit - backing;
-  budget.used = fields[layout.used / 8];
-  budget.flexible = fields[layout.flexible / 8];
-  budget.flexible_field = budget.record + layout.flexible;
-  budget.type = (uint32_t)fields[layout.type / 8];
-  budget.ready = fields[layout.ready / 8] != 0;
+  budget.record = record;
+  budget.area = q[ready - 3];
+  budget.used = q[ready - 2];
+  budget.room = q[limit] - backing;
+
+  for (unsigned at = limit + 3; at + 1 < kRecordWords; ++at) {
+    budget.ps4 |= ps4_type(q[at]);
+
+    if (!budget.flexible_field && q[at] >= kFlexibleMin &&
+        !(q[at] & kFlexibleAligned) && q[at - 2] < kTotalMin &&
+        q[at - 1] < kTotalMin && q[at + 1] < kTotalMin &&
+        q[at - 1] >= q[at] + q[at + 1]) {
+      budget.flexible = q[at];
+      budget.flexible_field = record + at * 8;
+    }
+  }
+
   return true;
 }
 
-bool ps4_game(uint32_t type) {
-  return (type & 0xffff) == 0xf000 || type == 0xf100;
+bool find_app_slot(const extended_block &block, app_slot &slot) {
+  static uint64_t area[2 * kRecordReach / 8];
+  const uint64_t start = std::max((block.size & ~(kPage - 1)) - kRecordReach,
+                                  (uint64_t)KERNEL_ADDRESS_DATA_BASE);
+  uint64_t record = 0;
+
+  for (uint64_t at = 0; at < sizeof(area); at += kPage)
+    if (!read_kernel_page(start + at, (uint8_t *)area + at))
+      memset((uint8_t *)area + at, 0, kPage);
+
+  for (unsigned at = kRecordGap; at < std::size(area); ++at) {
+    const uint64_t pointer = area[at];
+    uint64_t q[kRecordWords] = {};
+    unsigned gap = 1, ready = 0;
+    app_budget budget;
+
+    if ((!heap_pointer(pointer) && !direct_pointer(pointer)) || (pointer & 7) ||
+        pointer == record)
+      continue;
+
+    while (gap <= kRecordGap && !memory_size(area[at - gap]))
+      ++gap;
+
+    if (gap > kRecordGap)
+      continue;
+
+    read_kernel(pointer, q, sizeof(q));
+
+    for (unsigned word = 3; word < kRecordWords; ++word) {
+      if (memory_size(q[word - 1]) && memory_size(q[word]))
+        break;
+
+      if (q[word] == kReadyMark)
+        ready = word;
+    }
+
+    if (!ready || !parse_record(pointer, area[at - gap], ready, budget))
+      continue;
+
+    if (record) {
+      hen_log(WARN, "[Memory] Two places look like the open game's memory "
+                    "record, so neither is used");
+      return false;
+    }
+
+    record = pointer;
+    slot = {start + (at - gap) * 8, start + at * 8, ready};
+  }
+
+  if (record)
+    hen_log(DEBUG,
+            "[Memory] The game's memory record is listed at data+%#lx, its "
+            "base at data+%#lx",
+            slot.pointer - KERNEL_ADDRESS_DATA_BASE,
+            slot.backing - KERNEL_ADDRESS_DATA_BASE);
+
+  return record;
+}
+
+bool read_app_budget(const extended_block &block, app_budget &budget) {
+  static app_slot slot{};
+  uint64_t backing = 0, record = 0;
+
+  budget = {};
+
+  if (!slot.pointer && !find_app_slot(block, slot)) {
+    slot = {};
+    return false;
+  }
+
+  return !kernel_copyout(slot.backing, &backing, sizeof(backing)) &&
+         !kernel_copyout(slot.pointer, &record, sizeof(record)) &&
+         memory_size(backing) &&
+         parse_record(record, backing, slot.ready, budget);
 }
 
 uint64_t add_memory(const extended_block &block, const std::string &tid,
@@ -466,9 +532,10 @@ uint64_t add_memory(const extended_block &block, const std::string &tid,
   }
 
   uint64_t extra = std::min(wanted, kSafeExtra), shifted = 0;
-  const bool unset = read_app_budget(block, budget) && !budget.area;
+  const bool unset =
+      read_app_budget(block, budget) && !budget.area && budget.flexible;
 
-  if (level > 1 && (!unset || !ps4_game(budget.type))) {
+  if (level > 1 && (!unset || !budget.ps4)) {
     hen_log(WARN,
             "[Memory] %s: left alone, another app is open and the game's "
             "memory is already set",
@@ -497,8 +564,7 @@ uint64_t add_memory(const extended_block &block, const std::string &tid,
     const uint64_t flexible = budget.flexible + kFlexibleShift;
     uint64_t check = 0;
 
-    if (extra > kFlexibleShift && budget.flexible &&
-        !(budget.flexible & kFlexibleAligned)) {
+    if (extra > kFlexibleShift) {
       if (!kernel_copyin(&flexible, budget.flexible_field,
                          sizeof(flexible)) &&
           !kernel_copyout(budget.flexible_field, &check,
@@ -727,9 +793,9 @@ bool wait_created(const extended_block &block, app_budget &budget,
   const int64_t started = uptime_ms();
 
   while (uptime_ms() - started < kCreateWaitMs && read_refs(block) >= level) {
-    if (read_app_budget(block, budget) && budget.ready) {
+    if (read_app_budget(block, budget)) {
       usleep(kCreateSettleUs);
-      return read_app_budget(block, budget) && budget.ready;
+      return read_app_budget(block, budget);
     }
 
     usleep(kTitlePollUs);
@@ -742,7 +808,7 @@ void log_open_game(const extended_block &block) {
   app_budget budget{};
   uint64_t size = 0;
 
-  if (!read_app_budget(block, budget) || !ps4_game(budget.type) ||
+  if (!read_app_budget(block, budget) || !budget.ps4 ||
       kernel_copyout(block.size, &size, sizeof(size)))
     return;
 
@@ -761,22 +827,19 @@ uint64_t raise_at_launch(const extended_block &block,
                          const std::set<std::string> &before,
                          std::string &tid, uint32_t level) {
   app_budget budget{};
-  const bool created = wait_created(block, budget, level) &&
-                       ps4_game(budget.type) && (level == 1 || !budget.area);
+  const bool created = wait_created(block, budget, level) && budget.ps4 &&
+                       (level == 1 || !budget.area);
 
   if (!created && level > 1) {
     hen_log(DEBUG,
-            "[Memory] App type %#x next to another open app is not a new PS4 "
-            "game, left alone",
-            budget.type);
+            "[Memory] The app next to another open app is not a new PS4 game, "
+            "left alone");
     return 0;
   }
 
   if (!created)
-    hen_log(DEBUG,
-            "[Memory] App type %#x is not a known PS4 game type, checking its "
-            "title",
-            budget.type);
+    hen_log(DEBUG, "[Memory] The app is not marked as a PS4 game, checking its "
+                   "title");
 
   tid = launching_title(block, before, created ? 0 : kTitleWaitMs, level);
 

@@ -743,72 +743,12 @@ GameRoom game_room(const process_info &game) {
   return room;
 }
 
-static constexpr uint64_t kernel_half = 0xffff800000000000ULL;
-static constexpr uint64_t range_next = 0x08;
-static constexpr uint64_t range_protection = 0x64;
-static constexpr uint32_t range_submap = 0x02;
-static constexpr size_t ranges_max = 0x10000;
+static constexpr int access_bits = PROT_READ | PROT_WRITE | PROT_EXEC;
 static constexpr uint64_t code_probe_step = 0x200000;
 static constexpr int code_open_tries = 5;
 
-struct code_range {
-  uint64_t entry = 0;
-  uint64_t next = 0;
-  uint64_t start = 0;
-  uint64_t end = 0;
-  uint32_t flags = 0;
-  uint8_t protection = 0;
-
-  bool hidden() const {
-    return start < end && !(flags & range_submap) &&
-           (protection & (PROT_READ | PROT_WRITE | PROT_EXEC)) == PROT_EXEC;
-  }
-};
-
-static bool read_range(uint64_t entry, code_range &range) {
-  uint64_t fields[13] = {};
-
-  if (entry < kernel_half || kernel_copyout(entry, fields, sizeof(fields)))
-    return false;
-
-  range = {entry,
-           fields[1],
-           fields[4],
-           fields[5],
-           (uint32_t)fields[12],
-           (uint8_t)(fields[12] >> 32)};
-
-  return true;
-}
-
-static bool hidden_code(pid_t pid, std::vector<code_range> &ranges) {
-  const uint64_t proc = kernel_get_proc(pid);
-  uint64_t map = 0, entry = 0, last = 0;
-  code_range range;
-
-  ranges.clear();
-
-  if (!proc ||
-      kernel_copyout(proc + KERNEL_OFFSET_PROC_P_VMSPACE, &map, sizeof(map)) ||
-      map < kernel_half ||
-      kernel_copyout(map + range_next, &entry, sizeof(entry)))
-    return false;
-
-  for (size_t seen = 0; entry != map; seen++, entry = range.next) {
-    if (seen >= ranges_max || !read_range(entry, range) || range.start < last ||
-        range.end < range.start)
-      return false;
-
-    if (range.hidden())
-      ranges.push_back(range);
-
-    last = range.end;
-  }
-
-  return true;
-}
-
-static bool code_locked(pid_t pid, const code_range &range, uint64_t step) {
+static bool code_locked(pid_t pid, const process_mapping &range,
+                        uint64_t step) {
   uint8_t byte = 0;
 
   for (uint64_t at = range.start; at < range.end; at += step)
@@ -818,39 +758,40 @@ static bool code_locked(pid_t pid, const code_range &range, uint64_t step) {
   return kernel_proc_copyout(pid, range.end - 1, &byte, sizeof(byte)) != 0;
 }
 
-static bool open_range(const code_range &range) {
-  const uint8_t readable = range.protection | PROT_READ;
-  code_range now;
+static bool open_range(pid_t pid, const process_mapping &range) {
+  const size_t size = range.end - range.start;
+  const int now = kernel_get_vmem_protection(pid, range.start, size);
 
-  return read_range(range.entry, now) && now.start == range.start &&
-         now.end == range.end && now.protection == range.protection &&
-         !kernel_copyin(&readable, range.entry + range_protection,
-                        sizeof(readable)) &&
-         read_range(range.entry, now) && now.protection == readable;
+  return now >= 0 && (now & access_bits) == PROT_EXEC &&
+         !kernel_set_vmem_protection(pid, range.start, size, now | PROT_READ);
 }
 
 void open_game_code(pid_t pid) {
   const uint64_t started = uptime_ms();
-  std::vector<code_range> ranges;
   size_t opened = 0, locked = 0;
   bool finished = false;
 
   for (int attempt = 0; attempt < code_open_tries && !finished; attempt++) {
-    finished = hidden_code(pid, ranges);
-    locked = std::erase_if(ranges, [&](const code_range &range) {
+    std::vector<process_mapping> ranges = process_mappings(pid);
+    const bool listed = !ranges.empty();
+
+    std::erase_if(ranges, [](const process_mapping &range) {
+      return (range.protection & access_bits) != PROT_EXEC;
+    });
+
+    locked = std::erase_if(ranges, [&](const process_mapping &range) {
       return code_locked(pid, range, code_probe_step);
     });
 
     if (locked)
-      locked += std::erase_if(ranges, [&](const code_range &range) {
+      locked += std::erase_if(ranges, [&](const process_mapping &range) {
         return code_locked(pid, range, stub_page);
       });
 
-    for (const code_range &range : ranges)
-      if (open_range(range))
-        opened++;
-      else
-        finished = false;
+    finished = listed && ranges.empty();
+
+    for (const process_mapping &range : ranges)
+      opened += open_range(pid, range);
   }
 
   if (opened || locked)

@@ -316,7 +316,7 @@ constexpr size_t kLeaSize = 7;
 constexpr size_t kFunctionReach = 0x2000;
 constexpr size_t kAfterLea = 0x80;
 constexpr uint8_t kPushRcx = 0x51;
-constexpr uint32_t kFourArguments = 0x900;
+constexpr size_t kArgumentReach = 96;
 constexpr uint64_t kFlagMagic = 0x0331524648584e00;
 constexpr uint32_t kHfrBits = 0x40040;
 constexpr uint32_t kProFieldGap = 8;
@@ -593,6 +593,7 @@ struct app_info_function {
   size_t start = 0;
   uint32_t field = 0;
   std::vector<size_t> callers;
+  bool four_arguments = false;
 };
 
 int32_t relative(const uint8_t *bytes) {
@@ -691,6 +692,15 @@ uint32_t stored_field(const uint8_t *bytes, size_t length) {
   return 0;
 }
 
+bool saves_rcx(const uint8_t *bytes, size_t length) {
+  for (size_t i = 0; i + 2 < length; ++i)
+    if ((bytes[i] == 0x48 || bytes[i] == 0x49) && bytes[i + 1] == 0x89 &&
+        (bytes[i + 2] & 0x38) == 0x08)
+      return true;
+
+  return false;
+}
+
 bool read_function(const shellcore_image &image, size_t lea,
                    app_info_function &function) {
   static const uint8_t prologue[] = {0x55, 0x48, 0x89, 0xe5};
@@ -716,6 +726,8 @@ bool read_function(const shellcore_image &image, size_t lea,
   for (size_t i = before - sizeof(prologue) + 1; i-- > 0;)
     if (!memcmp(bytes.data() + i, prologue, sizeof(prologue))) {
       function.start = lea - before + i;
+      function.four_arguments = saves_rcx(
+          bytes.data() + i, std::min(kArgumentReach, bytes.size() - i));
       return true;
     }
 
@@ -723,7 +735,8 @@ bool read_function(const shellcore_image &image, size_t lea,
 }
 
 bool find_app_info_calls(const shellcore_image &image,
-                         std::vector<size_t> &sites, uint32_t &field) {
+                         std::vector<size_t> &sites, uint32_t &field,
+                         bool &four_arguments) {
   const std::vector<size_t> names = attribute_names(image);
   std::vector<app_info_function> functions;
   std::vector<size_t> uses;
@@ -784,6 +797,7 @@ bool find_app_info_calls(const shellcore_image &image,
     if (function.field && function.callers.size() == 1) {
       sites = {function.callers[0]};
       field = function.field;
+      four_arguments = function.four_arguments;
       ++matches;
     }
 
@@ -966,6 +980,7 @@ bool set_flag_hook(const launch_flags &wanted) {
   static const flag_block empty{};
   std::vector<size_t> sites;
   uint32_t field = 0;
+  bool four_arguments = false;
 
   if (memcmp(&block, &empty, sizeof(block))) {
     hen_log(WARN, "[120Hz] The room for the launch flags in SceShellCore is "
@@ -973,7 +988,7 @@ bool set_flag_hook(const launch_flags &wanted) {
     return false;
   }
 
-  if (!find_app_info_calls(image, sites, field)) {
+  if (!find_app_info_calls(image, sites, field, four_arguments)) {
     hen_log(WARN, "[120Hz] SceShellCore's game information was not found");
     return false;
   }
@@ -983,7 +998,7 @@ bool set_flag_hook(const launch_flags &wanted) {
   set_code(block, pro_flag_field, field - kProFieldGap);
   set_flags(block, wanted);
 
-  if (kernel_get_fw_version() >> 16 >= kFourArguments)
+  if (four_arguments)
     block.code[hfr_flag_info - hfr_flag_stub] = kPushRcx;
 
   for (size_t i = 0; i < sites.size(); ++i) {
