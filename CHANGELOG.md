@@ -56,6 +56,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 - The GDB server no longer keeps a processor core busy after a connection to it closes. nexHEN's own check that the server is running was enough to start it. ([#180](https://github.com/ItsJokerZz/nexHEN/issues/180))
 - The shell server no longer leaves finished `sh` processes behind. ([#180](https://github.com/ItsJokerZz/nexHEN/issues/180))
 
+#### Package installer
+
+- A package's file name is now on the top line and always stays there, so you can tell copies of the same package apart. The game's title ID, name and version are below it, next to the size or the install status. Before, a status such as **Installed** replaced the file name.
+
 #### Package installer fixes
 
 - A package no longer says **Installed** after you delete its game, and **Install All** no longer skips it. nexHEN only remembered that it had installed the package and didn't check that the game was still there. ([#185](https://github.com/ItsJokerZz/nexHEN/issues/185))

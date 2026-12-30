@@ -232,7 +232,7 @@ std::vector<PackageFile> package_files() {
 
 std::string package_title(const PackageFile &file) {
   if (file.title.empty())
-    return file_name(file.path);
+    return parent_dir(file.path);
 
   std::string text = file.title;
 
@@ -242,12 +242,27 @@ std::string package_title(const PackageFile &file) {
   return file.version.empty() ? text : text + " · " + file.version;
 }
 
-std::string package_summary(const PackageFile &file) {
-  const std::string size = human_size(file.size);
-  const std::string name =
-      file.title.empty() ? parent_dir(file.path) : file_name(file.path);
+std::string package_summary(const PackageFile &file,
+                            const std::vector<QueueEntry> &queue) {
+  std::string lead = human_size(file.size);
 
-  return size.empty() ? name : size + " · " + name;
+  for (const QueueEntry &entry : queue) {
+    if (entry.target != file.path)
+      continue;
+
+    const std::string status = package_status_text(entry);
+
+    if (entry.state == "installing" || entry.state == "uploading")
+      return status;
+
+    if (!status.empty())
+      lead = status;
+
+    break;
+  }
+
+  return lead.empty() ? package_title(file)
+                      : lead + " · " + package_title(file);
 }
 
 std::string package_upload_hint() {
@@ -357,20 +372,9 @@ void append_package_source(XMLDocument &doc, XMLElement *list,
       continue;
 
     const std::string id = row_id(kPackagePrefix, file.path, count);
-    std::string detail;
 
-    for (const QueueEntry &entry : queue) {
-      if (entry.target != file.path)
-        continue;
-
-      detail = package_status_text(entry);
-      break;
-    }
-
-    if (detail.empty())
-      detail = package_summary(file);
-
-    add_row(doc, list, "button", id, package_title(file), detail, "pkg_file");
+    add_row(doc, list, "button", id, file_name(file.path),
+            package_summary(file, queue), "pkg_file");
 
 #ifdef __PROSPERO__
     pkg_files.push_back({id, file_name(file.path), file.path});
@@ -614,22 +618,22 @@ bool package_element_text(const std::string &id, std::string &text) {
   if (target.empty())
     return false;
 
-  for (const QueueEntry &entry : package_queue()) {
+  const std::vector<QueueEntry> queue = package_queue();
+
+  if (!queue_row)
+    for (const PackageFile &file : package_files())
+      if (file.path == target) {
+        text = package_summary(file, queue);
+        return true;
+      }
+
+  for (const QueueEntry &entry : queue) {
     if (entry.target != target)
       continue;
 
     text = package_status_text(entry);
     break;
   }
-
-  if (text.empty() && !queue_row)
-    for (const PackageFile &file : package_files()) {
-      if (file.path != target)
-        continue;
-
-      text = package_summary(file);
-      break;
-    }
 
   return true;
 }
