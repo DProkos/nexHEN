@@ -264,10 +264,11 @@ static_assert(sizeof(shellui_numbers) / sizeof(shellui_numbers[0]) ==
 #define SHELLUI_LOG_OFFSET 0x1000
 #define SHELLUI_LOG_SIZE 8192u
 #define SHELLUI_FEATURE_VERSION 2u
+#define SHELLUI_HOOK_YIELDED 2u
 
 struct shellui_feature {
   uint32_t kind;
-  uint32_t reserved;
+  uint32_t yielded;
 
   union {
     struct detour_hook hook;

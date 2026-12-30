@@ -185,7 +185,8 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - Starting a game with a large plugin, such as CoD-x, no longer closes nexHEN's background service. The whole plugin was copied into memory before loading, and the service stopped when there wasn't enough. The plugin then didn't load and every toolbox switch turned itself back off. ([#178](https://github.com/ItsJokerZz/nexHEN/issues/178))
 - Apps that load their own module into the home screen through syscall 500, such as SSPI for background downloads, are no longer refused with a permission error. The home screen keeps its own view of the console's folders while the module loads. ([#88](https://github.com/ItsJokerZz/nexHEN/issues/88))
-- Plugins set for the home screen, such as Teka, load again, both automatically and from the toolbox. They were refused with the same permission error.
+- Plugins set for the home screen, such as OrbisNet, load again, both automatically and from the toolbox. They were refused with the same permission error.
+- Loading a new build over a running one works when a home screen plugin such as OrbisNet is on. OrbisNet hooks the same part of the quick menu as nexHEN, so the old build could not be removed, the update failed, and nexHEN's menus were gone until a restart.
 
 #### Overlay fixes
 

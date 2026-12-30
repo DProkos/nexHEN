@@ -180,6 +180,32 @@ static bool load_registry(pid_t pid, std::string &path,
   return ok;
 }
 
+static bool save_registry(pid_t pid, const std::string &path,
+                          const std::vector<persistent_hook_t> &records) {
+  registry_header_t header{};
+
+  header.session_pid = pid;
+  header.hook_count = records.size();
+
+  std::vector<uint8_t> bytes(sizeof(header) +
+                             records.size() * sizeof(persistent_hook_t));
+
+  memcpy(bytes.data(), &header, sizeof(header));
+  memcpy(bytes.data() + sizeof(header), records.data(),
+         records.size() * sizeof(persistent_hook_t));
+
+  if (write_asset(path.c_str(), bytes.data(), bytes.size(), false))
+    return true;
+
+  int error = errno ? errno : EIO;
+
+  hen_log(ERROR, "[Hook] Cannot save %s: %s", path.c_str(),
+          sce_error(error).c_str());
+  errno = error;
+
+  return false;
+}
+
 static void undo_kstuff_stub(pid_t pid, uint64_t address) {
   static constexpr uint8_t stub[] = {0xb8, 0x01, 0x00, 0x00, 0x00, 0xc3};
   std::string path;
@@ -258,29 +284,49 @@ static bool register_original(pid_t pid, persistent_hook_t &original) {
   if (!replaced)
     records.push_back(original);
 
-  registry_header_t header{};
+  return save_registry(pid, path, records);
+}
 
-  header.session_pid = pid;
-  header.hook_count = records.size();
+static int yield_hook(pid_t pid, const persistent_hook_t &original) {
+  uint8_t current[MAX_HOOK_LENGTH];
 
-  std::vector<uint8_t> bytes(sizeof(header) +
-                             records.size() * sizeof(original));
+  if (pt_copyout(pid, original.address, current, sizeof(current)))
+    return -1;
 
-  memcpy(bytes.data(), &header, sizeof(header));
-  memcpy(bytes.data() + sizeof(header), records.data(),
-         records.size() * sizeof(original));
+  size_t length = chained_length(current);
+  std::string path;
+  std::vector<persistent_hook_t> records;
 
-  if (!write_asset(path.c_str(), bytes.data(), bytes.size(), false)) {
-    int error = errno ? errno : EIO;
-
-    hen_log(ERROR, "[Hook] Cannot save %s: %s", path.c_str(),
-            sce_error(error).c_str());
-    errno = error;
-
-    return false;
+  if (!length) {
+    errno = EBUSY;
+    return -1;
   }
 
-  return true;
+  if (!load_registry(pid, path, records))
+    return -1;
+
+  for (auto &record : records) {
+    if (record.address != original.address)
+      continue;
+
+    record.hook_len = length;
+    memset(record.original_bytes, 0, MAX_HOOK_LENGTH);
+    memcpy(record.original_bytes, current, length);
+
+    if (!save_registry(pid, path, records))
+      return -1;
+
+    hen_log(INFO,
+            "[Hook] Another mod hooked 0x%lx in pid=%d after " NAME
+            "; its jump stays in place",
+            (unsigned long)original.address, (int)pid);
+
+    return 1;
+  }
+
+  errno = ENOENT;
+
+  return -1;
 }
 
 static bool valid_hook(const detour_hook *hook) {
@@ -496,8 +542,18 @@ int restore_detour(pid_t pid, detour_hook *hook) {
   patch_bytes(hook, patch);
 
   if (memcmp(current, patch, length)) {
-    errno = EBUSY;
-    return -1;
+    uint8_t jump[MIN_HOOK_LENGTH];
+
+    write_jump(jump, hook->trampoline);
+
+    if (yield_hook(pid, hook->original) < 0 ||
+        pt_copyin(pid, jump, hook->destination, sizeof(jump)))
+      return -1;
+
+    hook->installed = 0;
+    hook->trampoline = 0;
+
+    return 1;
   }
 
   if (pt_copyin(pid, hook->original.original_bytes, hook->original.address,
@@ -565,8 +621,12 @@ int restore_patch(pid_t pid, code_patch *patch) {
   }
 
   if (memcmp(current, patch->replacement, length)) {
-    errno = EBUSY;
-    return -1;
+    if (yield_hook(pid, patch->original) < 0)
+      return -1;
+
+    patch->installed = 0;
+
+    return 1;
   }
 
   if (pt_copyin(pid, patch->original.original_bytes, patch->original.address,
@@ -1110,8 +1170,8 @@ static constexpr intptr_t NOTIFY_STUB_RESUME = 0x7E;
 static constexpr intptr_t READ_SYSCALL = 10;
 static constexpr intptr_t READ_SYSCALL_RETURN = 12;
 
-static void move_waiting_reader(pid_t pid, intptr_t read_address,
-                                intptr_t page, int32_t fd) {
+static void move_waiting_reader(pid_t pid, intptr_t read_address, intptr_t page,
+                                int32_t fd) {
   const std::vector<int32_t> tids = thread_ids(pid);
   int moved = 0;
 
@@ -1157,7 +1217,8 @@ static_assert(offsetof(notify_stub_state, ring) == 0x40);
 
 static constexpr size_t NOTIFY_STUB_SIZE = 2 * PAGE_SIZE;
 static constexpr intptr_t NOTIFY_STUB_SCRATCH = 0x1800;
-static const char notify_stub_magic[8] = {'n', 'x', 'N', 'o', 't', 'i', 'f', 'y'};
+static const char notify_stub_magic[8] = {'n', 'x', 'N', 'o',
+                                          't', 'i', 'f', 'y'};
 
 static_assert(NOTIFY_STUB_STATE + sizeof(notify_stub_state) <=
               (size_t)NOTIFY_STUB_SCRATCH);
@@ -1215,10 +1276,9 @@ static int notification_fd(pid_t pid, intptr_t scratch) {
   intptr_t remote_fstat = 0;
 
   if (pid != getpid() &&
-      !(remote_fstat = find_symbol(pid,
-                                   {"libkernel_sys.sprx", "libkernel.sprx",
-                                    "libkernel_web.sprx"},
-                                   "fstat")))
+      !(remote_fstat = find_symbol(
+            pid, {"libkernel_sys.sprx", "libkernel.sprx", "libkernel_web.sprx"},
+            "fstat")))
     return -1;
 
   for (int fd = 0; fd < 1024; ++fd) {
@@ -1249,8 +1309,7 @@ static bool hook_entry(pid_t pid, intptr_t address, intptr_t destination) {
   emit_entry_jump(entry_jump, (uint64_t)destination);
 
   if (pid == getpid() ? !make_rwx((uint64_t)address, sizeof(entry_jump))
-                      : !protect_rwx(pid,
-                                     address & ~(intptr_t)(PAGE_SIZE - 1),
+                      : !protect_rwx(pid, address & ~(intptr_t)(PAGE_SIZE - 1),
                                      2 * PAGE_SIZE)) {
     hen_log(ERROR, "[Notify] read at 0x%lX cannot be made writable in pid %d",
             (unsigned long)address, (int)pid);
@@ -1279,8 +1338,7 @@ intptr_t install_notify_stub(pid_t pid, bool hide) {
       pid, {"libkernel_sys.sprx", "libkernel.sprx", "libkernel_web.sprx"},
       "_read");
 
-  if (!read_address || !raw_read_address ||
-      read_address == raw_read_address) {
+  if (!read_address || !raw_read_address || read_address == raw_read_address) {
     hen_log(ERROR, "[Notify] read 0x%lX and _read 0x%lX are unusable in pid %d",
             (unsigned long)read_address, (unsigned long)raw_read_address,
             (int)pid);
@@ -1345,9 +1403,8 @@ intptr_t install_notify_stub(pid_t pid, bool hide) {
     } else {
       ready = !copy_memory(pid, true, state + offsetof(notify_stub_state, fd),
                            &fd, sizeof(fd)) &&
-              !copy_memory(pid, true,
-                           state + offsetof(notify_stub_state, hide), &hidden,
-                           sizeof(hidden));
+              !copy_memory(pid, true, state + offsetof(notify_stub_state, hide),
+                           &hidden, sizeof(hidden));
     }
 
     if (fd < 0)
