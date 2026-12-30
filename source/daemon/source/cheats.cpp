@@ -887,6 +887,17 @@ static bool blank(const std::vector<uint8_t> &bytes) {
                      [](uint8_t byte) { return !byte; });
 }
 
+#ifdef __PROSPERO__
+
+static bool page_loaded(pid_t pid, uintptr_t addr) {
+  std::vector<uint8_t> page(CHEAT_PAGE_SIZE, 0);
+
+  return read_game(pid, addr & ~(uintptr_t)(CHEAT_PAGE_SIZE - 1), page) &&
+         !blank(page);
+}
+
+#endif
+
 static void fix_master_dependent(pid_t pid, uintptr_t base, cheat_entry &entry,
                                  size_t index) {
   if (loaded_cheats.master < 0 || (int)index == loaded_cheats.master)
@@ -1004,7 +1015,7 @@ bool toggle_cheat(size_t index) {
       continue;
 
 #ifdef __PROSPERO__
-    if (in_code(addr) && (!read || blank(seen))) {
+    if (in_code(addr) && (!read || (blank(seen) && !page_loaded(pid, addr)))) {
       hen_log(WARN, "[Cheats] %s: the code at +0x%llx %s", entry.name.c_str(),
               (unsigned long long)patch.offset,
               read ? "is not loaded yet" : "is locked by the console");
@@ -1047,8 +1058,9 @@ bool toggle_cheat(size_t index) {
     order.push_back(&patch);
 
   std::stable_partition(
-      order.begin(), order.end(),
-      [&](const cheat_patch *patch) { return blank(patch->off) == enable; });
+      order.begin(), order.end(), [&](const cheat_patch *patch) {
+        return (blank(patch->off) || patch->off == patch->on) == enable;
+      });
 
   for (cheat_patch *line : order) {
     cheat_patch &patch = *line;
