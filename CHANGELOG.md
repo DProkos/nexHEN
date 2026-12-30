@@ -152,6 +152,10 @@ Every release of nexHEN, newest first. Each version is split into changes for bo
 
 - 11.02 to 14.05 now get the same kernel patches as 11.00. They were missing 24 of them, including the ones that let a plugin make a game's code writable, so plugins such as CoD-x could be refused on those firmwares.
 
+#### Homebrew and fake package fixes
+
+- Homebrew, fake packages and other fake-signed programs could start with leftover memory in place of part of their code, and then crash. kstuff looked up where to put the code without taking the kernel's lock, and when it found nothing it still said the code was loaded. It now takes the lock, and reports an error when it finds nothing so the console tries again.
+
 #### Payloads
 
 - Payloads can use the kernel call GoldHEN provides (syscall 11) once nexHEN is loaded, to read and write kernel memory. Before, payloads that needed it could not find the kernel and failed. ([#162](https://github.com/ItsJokerZz/nexHEN/issues/162))
